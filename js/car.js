@@ -232,54 +232,79 @@ export class Car {
     // 7. Walls: clamp to the road and slide along the barrier.
     const proj = this.proj;
     track.projectInto(this.x, this.z, proj);
-    const limit = track.halfWidth - P.halfWidth;
+    const limit = proj.halfWidth - P.halfWidth;
     const wasContact = this.wallContact === 1;
     this.wallContact = 0;
     this.wallImpact = 0;
     if (Math.abs(proj.lateral) > limit) {
       const side = proj.lateral > 0 ? 1 : -1;
-      this.x = proj.cx + proj.nx * limit * side;
-      this.z = proj.cz + proj.nz * limit * side;
+      // Clamp along the radial direction from the nearest centreline point,
+      // not just its normal: at a tight corner this keeps any tangential
+      // offset around the apex so the car slides past instead of wedging.
+      let ox = this.x - proj.cx;
+      let oz = this.z - proj.cz;
+      let ol = Math.hypot(ox, oz);
+      if (ol < 1e-6) {
+        ox = proj.nx * side;
+        oz = proj.nz * side;
+        ol = 1;
+      }
+      ox /= ol;
+      oz /= ol;
+      this.x = proj.cx + ox * limit;
+      this.z = proj.cz + oz * limit;
 
       // Inward normal (points back into the road).
-      const wX = -proj.nx * side;
-      const wZ = -proj.nz * side;
+      const wX = -ox;
+      const wZ = -oz;
       const vOut = -(vx * wX + vz * wZ); // > 0 means moving into the wall
+      const impact = vOut > 0 ? vOut : 0;
       if (vOut > 0) {
         // Remove the into-wall component, keep the tangential slide.
         const vn = vx * wX + vz * wZ;
         vx -= wX * vn;
         vz -= wZ * vn;
-        const impact = vOut;
-
-        // A fresh impact scrubs some sliding speed; continuous scraping does not.
-        if (!wasContact) {
-          const keep = Math.max(P.wallMinSpeedKeep, 1 - P.wallScrub * clamp(impact / P.topSpeed, 0, 1));
-          vx *= keep;
-          vz *= keep;
-        }
-
-        // The wall pulls the nose along the barrier so the car slides.
-        if (speed > 0) {
-          const vt = vx * proj.tx + vz * proj.tz;
-          if (Math.abs(vt) > 1.5) {
-            const dirSign = vt >= 0 ? 1 : -1;
-            const tangentYaw = Math.atan2(proj.tx * dirSign, proj.tz * dirSign);
-            const k = 1 - Math.exp(-P.wallAlignRate * dt);
-            this.yaw += angleDelta(this.yaw, tangentYaw) * k;
-          }
-        }
-        if (((!wasContact && impact >= P.wallHitSpeed) || impact >= P.wallHitSpeed * 2.5) && events) {
-          events.push({
-            type: 'wallHit',
-            x: this.x - wX * P.halfWidth,
-            z: this.z - wZ * P.halfWidth,
-            impact,
-            side,
-          });
-        }
-        this.wallImpact = impact;
       }
+
+      // A fresh impact scrubs some sliding speed.
+      if (!wasContact && impact > 0) {
+        const keep = Math.max(P.wallMinSpeedKeep, 1 - P.wallScrub * clamp(impact / P.topSpeed, 0, 1));
+        vx *= keep;
+        vz *= keep;
+      }
+
+      // Continuous scraping steadily bleeds speed, so riding a wall is
+      // slower than taking a clean line. Drag fades in below the minimum
+      // scrape speed, keeping the car sliding along instead of stopping.
+      const scrapeMag = Math.hypot(vx, vz);
+      if (scrapeMag > 0.5) {
+        const fade = Math.min(1, scrapeMag / P.wallScrapeMinSpeed);
+        const dragKeep = Math.max(0, scrapeMag - P.wallScrapeDrag * fade * dt) / scrapeMag;
+        vx *= dragKeep;
+        vz *= dragKeep;
+      }
+
+      // The wall pulls the nose along the barrier so the car slides, even
+      // when it is resting against a tight corner with no inward speed.
+      if (speed > 0) {
+        const vt = vx * proj.tx + vz * proj.tz;
+        if (Math.abs(vt) > 1.5) {
+          const dirSign = vt >= 0 ? 1 : -1;
+          const tangentYaw = Math.atan2(proj.segTx * dirSign, proj.segTz * dirSign);
+          const k = 1 - Math.exp(-P.wallAlignRate * dt);
+          this.yaw += angleDelta(this.yaw, tangentYaw) * k;
+        }
+      }
+      if (((!wasContact && impact >= P.wallHitSpeed) || impact >= P.wallHitSpeed * 2.5) && events) {
+        events.push({
+          type: 'wallHit',
+          x: this.x - wX * P.halfWidth,
+          z: this.z - wZ * P.halfWidth,
+          impact,
+          side,
+        });
+      }
+      this.wallImpact = impact;
 
       // Rebuild speed / travel from the slid velocity.
       if (speed >= 0) {

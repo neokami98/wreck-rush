@@ -1,8 +1,10 @@
 // Wreck Rush — bootstrap, game states and the fixed-step loop.
 
 import { CONFIG, VERSION } from './config.js';
+import MAP from './maps/neon-loop.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
+import { RaceMode } from './modes/race.js';
 import { Input } from './input.js';
 import { Hud, formatTime } from './hud.js';
 import { Renderer } from './render.js';
@@ -49,7 +51,7 @@ function writeRaw(key, value) {
 }
 
 function boot() {
-  const track = new Track();
+  const track = new Track(MAP.track);
   const car = new Car();
 
   // Reused per-frame pose (interpolated for rendering).
@@ -85,8 +87,9 @@ function boot() {
   }
 
   // ---- persistent bits
-  let bestLap = readNumber(CONFIG.storage.bestLapKey);
+  const bestLapKey = CONFIG.storage.bestLapPrefix + MAP.id + '_v' + MAP.trackVersion;
   let colour = readIndex(CONFIG.storage.carColorKey, CONFIG.carColors.length);
+  const race = new RaceMode(track, { bestLap: readNumber(bestLapKey) });
 
   function setColour(index) {
     colour = index;
@@ -99,19 +102,6 @@ function boot() {
   let state = 'menu';
   const stepH = CONFIG.physics.step;
   let accumulator = 0;
-  let raceTime = 0;
-  let lapStart = 0;
-  let raceStartTime = 0;
-  let started = false;
-  let nextCp = 1;
-  let lap = 1;
-  let lapTimes = [];
-  let raceBest = null;
-  let lastLap = null;
-  let finished = false;
-  let finishShown = false;
-  let finishTimer = 0;
-  let totalTime = 0;
   const events = [];
   const stepInput = { steer: 0, brake: false, coast: false };
 
@@ -155,7 +145,7 @@ function boot() {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && wantWake && state === 'race' && !finished) requestWake();
+    if (!document.hidden && wantWake && state === 'race' && !race.finished) requestWake();
   });
 
   // ---- fullscreen (offered where supported)
@@ -221,19 +211,7 @@ function boot() {
   function resetRace() {
     car.reset(track);
     car.interpolate(0, pose);
-    raceTime = 0;
-    lapStart = 0;
-    raceStartTime = 0;
-    started = false;
-    nextCp = 1;
-    lap = 1;
-    lapTimes = [];
-    raceBest = null;
-    lastLap = null;
-    finished = false;
-    finishShown = false;
-    finishTimer = 0;
-    totalTime = 0;
+    race.reset();
     accumulator = 0;
     input.clear();
   }
@@ -252,7 +230,7 @@ function boot() {
     releaseWake();
     resetRace();
     renderer.enterMenu(pose);
-    hud.setBest(bestLap);
+    hud.setBest(race.bestLap);
     hud.showMenu();
     state = 'menu';
     input.clear();
@@ -270,7 +248,7 @@ function boot() {
     if (state === 'menu') {
       e.preventDefault();
       startRace();
-    } else if (state === 'race' && finishShown) {
+    } else if (state === 'race' && race.finishShown) {
       e.preventDefault();
       startRace();
     }
@@ -279,7 +257,8 @@ function boot() {
   // ---- fixed-step race logic
   function stepRace(h) {
     events.length = 0;
-    if (finished) {
+    const wasFinished = race.finished;
+    if (wasFinished) {
       stepInput.steer = 0;
       stepInput.brake = false;
       stepInput.coast = true;
@@ -289,7 +268,6 @@ function boot() {
       stepInput.coast = false;
     }
     car.step(h, stepInput, track, events);
-    raceTime += h;
 
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
@@ -297,71 +275,28 @@ function boot() {
         renderer.onWallHit(ev);
       } else if (ev.type === 'driftBoost') {
         renderer.onDriftBoost();
-        if (!finished) hud.toast('BOOST!', true);
+        if (!wasFinished) hud.toast('BOOST!', true);
       }
     }
 
-    if (finished) {
-      if (!finishShown) {
-        finishTimer -= h;
-        if (finishTimer <= 0) {
-          finishShown = true;
-          releaseWake();
-          hud.showFinish(totalTime, raceBest, lapTimes);
-        }
-      }
-      return;
-    }
+    race.step(h, car.prevS, car.s);
 
-    // Ordered checkpoints: the car has to pass each one going forward.
-    const prevS = car.prevS;
-    const curS = car.s;
-
-    if (!started) {
-      if (track.crossedForward(prevS, curS, 0)) {
-        started = true;
-        lapStart = raceTime;
-        raceStartTime = raceTime;
-        nextCp = 1;
-        lap = 1;
+    for (let i = 0; i < race.events.length; i++) {
+      const ev = race.events[i];
+      if (ev.type === 'started') {
         hud.toast('LAP 1', false);
+      } else if (ev.type === 'lap') {
+        if (ev.newOverall) hud.toast('NEW BEST LAP! ' + formatTime(ev.time), true);
+        else if (ev.newRaceBest) hud.toast('BEST LAP ' + formatTime(ev.time), false);
+        else hud.toast('LAP ' + ev.lap + ' · ' + formatTime(ev.time), false);
+      } else if (ev.type === 'finished') {
+        hud.toast('FINISH!', true);
+      } else if (ev.type === 'bestLap') {
+        writeNumber(bestLapKey, ev.value);
+      } else if (ev.type === 'finishPanel') {
+        releaseWake();
+        hud.showFinish(race.totalTime, race.raceBest, race.lapTimes);
       }
-      return;
-    }
-
-    const N = track.checkpointCount;
-    const target = nextCp < N ? (nextCp * track.length) / N : 0;
-    if (!track.crossedForward(prevS, curS, target)) return;
-    if (nextCp < N) {
-      nextCp++;
-      return;
-    }
-
-    // Lap complete.
-    const t = raceTime - lapStart;
-    lapTimes.push(t);
-    lastLap = t;
-    const newOverall = bestLap == null || t < bestLap;
-    const newRaceBest = raceBest == null || t < raceBest;
-    if (newRaceBest) raceBest = t;
-    if (newOverall) {
-      bestLap = t;
-      writeNumber(CONFIG.storage.bestLapKey, bestLap);
-    }
-    lapStart = raceTime;
-    nextCp = 1;
-
-    if (lapTimes.length >= track.lapCount) {
-      finished = true;
-      finishShown = false;
-      finishTimer = 1.2;
-      totalTime = raceTime - raceStartTime;
-      hud.toast('FINISH!', true);
-    } else {
-      lap++;
-      if (newOverall) hud.toast('NEW BEST LAP! ' + formatTime(t), true);
-      else if (newRaceBest) hud.toast('BEST LAP ' + formatTime(t), false);
-      else hud.toast('LAP ' + (lap - 1) + ' · ' + formatTime(t), false);
     }
   }
 
@@ -388,11 +323,11 @@ function boot() {
       const alpha = accumulator / stepH;
       car.interpolate(alpha, pose);
 
-      hudInfo.lap = lap;
+      hudInfo.lap = race.lap;
       hudInfo.laps = track.lapCount;
-      hudInfo.time = finished ? totalTime : started ? raceTime - lapStart : 0;
-      hudInfo.bestLap = bestLap;
-      hudInfo.lastLap = lastLap;
+      hudInfo.time = race.time;
+      hudInfo.bestLap = race.bestLap;
+      hudInfo.lastLap = race.lastLap;
       hudInfo.speedKmh = pose.speedKmh;
       hudInfo.boosting = pose.boosting;
       hudInfo.x = pose.x;
@@ -412,7 +347,7 @@ function boot() {
   car.interpolate(0, pose);
   renderer.setCarColor(colour);
   hud.setColour(colour);
-  hud.setBest(bestLap);
+  hud.setBest(race.bestLap);
   onResize();
   hud.showMenu();
   renderer.enterMenu(pose);

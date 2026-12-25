@@ -298,26 +298,30 @@ function makeWindowTexture() {
 
 // ------------------------------------------------------------- track ribbons
 
-// Ribbon that follows the track between two lateral/height edges.
-function ribbonGeometry(track, latA, yA, latB, yB, opts = {}) {
-  const n = track.count;
+// Ribbon that follows a route between two lateral/height edges.
+function ribbonGeometry(route, latA, yA, latB, yB, opts = {}) {
+  const n = route.count;
+  const closed = opts.closed != null ? opts.closed : route.closed !== false;
   const step = opts.step || 1;
-  const rows = Math.floor(n / step);
+  const rows = closed ? Math.floor(n / step) : Math.floor((n - 1) / step);
   const totalRows = rows + 1;
   const pos = new Float32Array(totalRows * 2 * 3);
   const uv = new Float32Array(totalRows * 2 * 2);
   const col = opts.colors ? new Float32Array(totalRows * 2 * 3) : null;
-  const idx = new Uint16Array(rows * 6);
   const vScale = opts.vScale || 1;
   const ca = opts.colors && opts.colors.a;
   const cb = opts.colors && opts.colors.b;
+  const rowJ = (r) => {
+    const j = r * step;
+    return closed ? j % n : Math.min(n - 1, j);
+  };
   for (let r = 0; r < totalRows; r++) {
-    const j = (r * step) % n;
-    const cx = track.x[j], cz = track.z[j], nx = track.nx[j], nz = track.nz[j];
+    const j = rowJ(r);
+    const cx = route.x[j], cz = route.z[j], nx = route.nx[j], nz = route.nz[j];
     const o = r * 6;
     pos[o] = cx + nx * latA; pos[o + 1] = yA; pos[o + 2] = cz + nz * latA;
     pos[o + 3] = cx + nx * latB; pos[o + 4] = yB; pos[o + 5] = cz + nz * latB;
-    const v = (r * step * track.spacing) / vScale;
+    const v = (r * step * route.spacing) / vScale;
     const uo = r * 4;
     uv[uo] = 0; uv[uo + 1] = v; uv[uo + 2] = 1; uv[uo + 3] = v;
     if (col) {
@@ -325,17 +329,22 @@ function ribbonGeometry(track, latA, yA, latB, yB, opts = {}) {
       col[o + 3] = cb.r; col[o + 4] = cb.g; col[o + 5] = cb.b;
     }
   }
+  const keep = opts.skip ? new Uint8Array(totalRows) : null;
+  if (keep) {
+    for (let r = 0; r < totalRows; r++) keep[r] = opts.skip(rowJ(r), r) ? 0 : 1;
+  }
+  const idx = [];
   for (let r = 0; r < rows; r++) {
+    // Skip any quad that touches a skipped row (wall openings).
+    if (keep && (!keep[r] || !keep[r + 1])) continue;
     const a = r * 2, b = a + 1, c = a + 2, d = a + 3;
-    const o = r * 6;
-    idx[o] = a; idx[o + 1] = c; idx[o + 2] = b;
-    idx[o + 3] = b; idx[o + 4] = c; idx[o + 5] = d;
+    idx.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.setIndex(idx);
   return g;
 }
 
@@ -358,6 +367,19 @@ function additiveMat(extra) {
 function buildTrackVisuals(scene, track, tex) {
   const hw = track.halfWidth;
   const wallLat = hw + R.wallOffset;
+  const sc = track.shortcut;
+  const scHw = sc ? sc.halfWidth : 0;
+  const scWallLat = sc ? scHw + R.wallOffset : 0;
+
+  // Main-loop edge/wall quads are skipped where the shortcut mouth cuts
+  // through them, leaving clean openings onto the shortcut.
+  const skipMainAt = (side, lat, margin) => {
+    if (!sc) return undefined;
+    const off = side * lat;
+    return (j) => track.distanceToRoute(
+      sc, track.x[j] + track.nx[j] * off, track.z[j] + track.nz[j] * off
+    ) < scHw + margin;
+  };
 
   // Road surface.
   const road = new THREE.Mesh(
@@ -370,11 +392,14 @@ function buildTrackVisuals(scene, track, tex) {
   // Neon edges, walls and glowing top rails.
   for (const side of [-1, 1]) {
     const color = side < 0 ? C.roadEdgeLeft : C.roadEdgeRight;
+    const skipEdge = skipMainAt(side, hw, 0.25);
+    const skipWall = skipMainAt(side, wallLat, 0.35);
 
     // Soft glow spilling over the shoulder.
     const edgeGlow = new THREE.Mesh(
       ribbonGeometry(track, side * (hw - 0.06), 0.062, side * (wallLat + 0.02), 0.062, {
         colors: { a: scaledColor(color, 1.35), b: scaledColor(color, 0.06) },
+        skip: skipEdge,
       }),
       additiveMat()
     );
@@ -385,6 +410,7 @@ function buildTrackVisuals(scene, track, tex) {
     const edgeLine = new THREE.Mesh(
       ribbonGeometry(track, side * (hw - 0.2), 0.064, side * (hw + 0.04), 0.064, {
         colors: { a: scaledColor(color, 0.3), b: scaledColor(color, 2.0) },
+        skip: skipEdge,
       }),
       additiveMat()
     );
@@ -395,6 +421,7 @@ function buildTrackVisuals(scene, track, tex) {
     const wall = new THREE.Mesh(
       ribbonGeometry(track, side * wallLat, 0.0, side * wallLat, R.wallHeight, {
         colors: { a: scaledColor(C.wall, 0.5), b: scaledColor(C.wall, 1.5) },
+        skip: skipWall,
       }),
       new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
     );
@@ -404,6 +431,7 @@ function buildTrackVisuals(scene, track, tex) {
     const wallGlow = new THREE.Mesh(
       ribbonGeometry(track, side * (wallLat - 0.025), R.wallHeight - 0.62, side * (wallLat - 0.025), R.wallHeight - 0.04, {
         colors: { a: scaledColor(color, 0.0), b: scaledColor(color, 0.62) },
+        skip: skipWall,
       }),
       additiveMat()
     );
@@ -414,11 +442,86 @@ function buildTrackVisuals(scene, track, tex) {
     const rail = new THREE.Mesh(
       ribbonGeometry(track, side * (wallLat - 0.15), R.wallHeight + 0.03, side * (wallLat + 0.24), R.wallHeight + 0.03, {
         colors: { a: scaledColor(color, 1.9), b: scaledColor(color, 0.75) },
+        skip: skipWall,
       }),
       additiveMat()
     );
     rail.renderOrder = 2;
     scene.add(rail);
+  }
+
+  // Shortcut: narrower amber road with its own edges, walls and rails.
+  if (sc) {
+    const scColor = C.shortcutEdge;
+    const roadSc = new THREE.Mesh(
+      ribbonGeometry(sc, -scHw, 0.058, scHw, 0.058, { closed: false, vScale: 12 }),
+      new THREE.MeshBasicMaterial({ map: tex.road, color: 0xffe2a0, side: THREE.DoubleSide })
+    );
+    roadSc.renderOrder = 0;
+    scene.add(roadSc);
+
+    for (const side of [-1, 1]) {
+      const skipEdge = (j) => track.distanceToRoute(
+        track, sc.x[j] + sc.nx[j] * side * scHw, sc.z[j] + sc.nz[j] * side * scHw
+      ) < hw + 0.25;
+      const skipWall = (j) => track.distanceToRoute(
+        track, sc.x[j] + sc.nx[j] * side * scWallLat, sc.z[j] + sc.nz[j] * side * scWallLat
+      ) < hw + 0.35;
+
+      const edgeGlow = new THREE.Mesh(
+        ribbonGeometry(sc, side * (scHw - 0.06), 0.066, side * (scWallLat + 0.02), 0.066, {
+          closed: false,
+          colors: { a: scaledColor(scColor, 1.25), b: scaledColor(scColor, 0.06) },
+          skip: skipEdge,
+        }),
+        additiveMat()
+      );
+      edgeGlow.renderOrder = 1;
+      scene.add(edgeGlow);
+
+      const edgeLine = new THREE.Mesh(
+        ribbonGeometry(sc, side * (scHw - 0.18), 0.068, side * (scHw + 0.04), 0.068, {
+          closed: false,
+          colors: { a: scaledColor(scColor, 0.3), b: scaledColor(scColor, 1.9) },
+          skip: skipEdge,
+        }),
+        additiveMat()
+      );
+      edgeLine.renderOrder = 1;
+      scene.add(edgeLine);
+
+      const wall = new THREE.Mesh(
+        ribbonGeometry(sc, side * scWallLat, 0.0, side * scWallLat, R.wallHeight, {
+          closed: false,
+          colors: { a: scaledColor(C.wall, 0.55), b: scaledColor(C.wall, 1.5) },
+          skip: skipWall,
+        }),
+        new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
+      );
+      scene.add(wall);
+
+      const wallGlow = new THREE.Mesh(
+        ribbonGeometry(sc, side * (scWallLat - 0.025), R.wallHeight - 0.62, side * (scWallLat - 0.025), R.wallHeight - 0.04, {
+          closed: false,
+          colors: { a: scaledColor(scColor, 0.0), b: scaledColor(scColor, 0.58) },
+          skip: skipWall,
+        }),
+        additiveMat()
+      );
+      wallGlow.renderOrder = 1;
+      scene.add(wallGlow);
+
+      const rail = new THREE.Mesh(
+        ribbonGeometry(sc, side * (scWallLat - 0.15), R.wallHeight + 0.03, side * (scWallLat + 0.24), R.wallHeight + 0.03, {
+          closed: false,
+          colors: { a: scaledColor(scColor, 1.8), b: scaledColor(scColor, 0.72) },
+          skip: skipWall,
+        }),
+        additiveMat()
+      );
+      rail.renderOrder = 2;
+      scene.add(rail);
+    }
   }
 
   // Checkered start / finish strip.
@@ -524,13 +627,18 @@ function buildPosts(scene, track) {
   const posts = new THREE.InstancedMesh(geo, mat, rows * 2);
   const dummy = new THREE.Object3D();
   const tmp = new THREE.Color();
+  const sc = track.shortcut;
   let i = 0;
   for (let r = 0; r < rows; r++) {
     const j = (r * step) % track.count;
     const yaw = Math.atan2(track.tx[j], track.tz[j]);
     for (const side of [-1, 1]) {
       const lat = side * (track.halfWidth + R.postOffset);
-      dummy.position.set(track.x[j] + track.nx[j] * lat, 0, track.z[j] + track.nz[j] * lat);
+      const px = track.x[j] + track.nx[j] * lat;
+      const pz = track.z[j] + track.nz[j] * lat;
+      // Keep posts out of the shortcut mouth.
+      if (sc && track.distanceToRoute(sc, px, pz) < sc.halfWidth + 0.7) continue;
+      dummy.position.set(px, 0, pz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -543,6 +651,7 @@ function buildPosts(scene, track) {
       i++;
     }
   }
+  posts.count = i;
   posts.instanceMatrix.needsUpdate = true;
   if (posts.instanceColor) posts.instanceColor.needsUpdate = true;
   scene.add(posts);
@@ -1072,6 +1181,50 @@ class ParticlePool {
   }
 }
 
+// Camera-space speed streaks: reusable quads on a near plane around the
+// screen edges. Positions/colours are rewritten in place every frame.
+function buildSpeedStreaks() {
+  const sf = CONFIG.speedFx;
+  const count = sf.streakCount;
+  const verts = count * 6;
+  const pos = new Float32Array(verts * 3);
+  const col = new Float32Array(verts * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 30;
+  mesh.visible = false;
+
+  const seeds = new Float32Array(count * 5);
+  const base = new Float32Array(count * 3);
+  const palette = C.streak.map((hex) => new THREE.Color(hex));
+  const rand = mulberry32(4242);
+  for (let i = 0; i < count; i++) {
+    const b = i * 5;
+    seeds[b] = rand() * TAU;           // direction around screen centre
+    seeds[b + 1] = rand();             // starting phase
+    seeds[b + 2] = 0.7 + rand() * 0.6; // travel speed multiplier
+    seeds[b + 3] = sf.streakLengthMin + rand() * (sf.streakLengthMax - sf.streakLengthMin);
+    const c = palette[Math.floor(rand() * palette.length)];
+    base[i * 3] = c.r;
+    base[i * 3 + 1] = c.g;
+    base[i * 3 + 2] = c.b;
+  }
+  return { mesh, geo, pos, col, seeds, base, count, intensity: 0, phase: 0 };
+}
+
 const CAR_Y = 0.07;
 
 export class Renderer {
@@ -1091,6 +1244,8 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(C.fog, R.fogNear, R.fogFar);
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);
+    this.streaks = buildSpeedStreaks();
+    this.camera.add(this.streaks.mesh);
 
     const maxAniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     this.tex = {
@@ -1184,6 +1339,8 @@ export class Renderer {
     this.cam.posInit = false;
     this.cam.lookInit = false;
     this.shake = 0;
+    this.streaks.intensity = 0;
+    this.streaks.mesh.visible = false;
     this.placeCar(pose, 0);
   }
 
@@ -1195,6 +1352,8 @@ export class Renderer {
     cam.lookInit = false;
     cam.fov = CONFIG.camera.fov;
     this.shake = 0;
+    this.streaks.intensity = 0;
+    this.streaks.mesh.visible = false;
     this.acc.puff = this.acc.spark = this.acc.boost = this.acc.wall = 0;
     this.sparks.clear();
     this.puffs.clear();
@@ -1331,6 +1490,74 @@ export class Renderer {
       this.camera.fov = cam.fov;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  // Radial light streaks around the screen edges at speed and boost.
+  _updateSpeedStreaks(dt, pose) {
+    const fx = this.streaks;
+    const sf = CONFIG.speedFx;
+    const sr = clamp(Math.abs(pose.speed) / 36, 0, 1.35);
+    let target = this.mode === 'race'
+      ? clamp((sr - sf.streakMinShare) / (1 - sf.streakMinShare), 0, 1)
+      : 0;
+    if (pose.boosting && this.mode === 'race') target = Math.min(1, target + 0.3);
+    fx.intensity += (target - fx.intensity) * (dt > 0 ? 1 - Math.exp(-6 * dt) : 1);
+    if (fx.intensity < 0.015) {
+      fx.mesh.visible = false;
+      return;
+    }
+    fx.mesh.visible = true;
+    fx.phase = (fx.phase + dt * sf.streakSpeed * (0.45 + 0.55 * fx.intensity)) % 1;
+
+    const halfH = Math.tan((this.camera.fov * Math.PI) / 360);
+    const halfW = halfH * (this.camera.aspect || 1.7);
+    const thick = sf.streakThickness * (0.75 + 0.55 * fx.intensity);
+    const opacity = sf.streakOpacity * fx.intensity;
+    const pos = fx.pos, col = fx.col, seeds = fx.seeds, base = fx.base;
+    const count = fx.count;
+    for (let i = 0; i < count; i++) {
+      const b = i * 5;
+      const ang = seeds[b];
+      const phase = (seeds[b + 1] + fx.phase * seeds[b + 2]) % 1;
+      const rad = sf.streakInner + (sf.streakOuter - sf.streakInner) * phase;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const cx = ca * rad * halfW, cy = sa * rad * halfH;
+
+      // Outward radial direction in the camera's screen plane.
+      let dx = ca * halfW, dy = sa * halfH;
+      const dl = Math.hypot(dx, dy) || 1;
+      dx /= dl; dy /= dl;
+
+      const len = seeds[b + 3] * (0.65 + 0.7 * rad) * (halfW + halfH) * 0.5;
+      const hx = dx * len * 0.5, hy = dy * len * 0.5;
+      const px = -dy * thick, py = dx * thick;
+      const tailX = cx - hx, tailY = cy - hy;
+      const headX = cx + hx, headY = cy + hy;
+
+      // Fade in at spawn, out toward the corner; tail dim, head bright.
+      const fade = Math.min(1, phase / 0.16) * Math.min(1, (1 - phase) / 0.24);
+      const a = opacity * fade;
+      const cr = base[i * 3], cg = base[i * 3 + 1], cb = base[i * 3 + 2];
+
+      const v = i * 18;
+      pos[v] = tailX + px; pos[v + 1] = tailY + py; pos[v + 2] = -1;
+      pos[v + 3] = tailX - px; pos[v + 4] = tailY - py; pos[v + 5] = -1;
+      pos[v + 6] = headX + px; pos[v + 7] = headY + py; pos[v + 8] = -1;
+      pos[v + 9] = headX + px; pos[v + 10] = headY + py; pos[v + 11] = -1;
+      pos[v + 12] = tailX - px; pos[v + 13] = tailY - py; pos[v + 14] = -1;
+      pos[v + 15] = headX - px; pos[v + 16] = headY - py; pos[v + 17] = -1;
+
+      const tr = cr * a * 0.15, tg = cg * a * 0.15, tb = cb * a * 0.15;
+      const hr = cr * a, hg = cg * a, hb = cb * a;
+      col[v] = tr; col[v + 1] = tg; col[v + 2] = tb;
+      col[v + 3] = tr; col[v + 4] = tg; col[v + 5] = tb;
+      col[v + 6] = hr; col[v + 7] = hg; col[v + 8] = hb;
+      col[v + 9] = hr; col[v + 10] = hg; col[v + 11] = hb;
+      col[v + 12] = tr; col[v + 13] = tg; col[v + 14] = tb;
+      col[v + 15] = hr; col[v + 16] = hg; col[v + 17] = hb;
+    }
+    fx.geo.attributes.position.needsUpdate = true;
+    fx.geo.attributes.color.needsUpdate = true;
   }
 
   _fx(dt, pose) {
@@ -1506,6 +1733,7 @@ export class Renderer {
     this.scenery.lmBeam.material.opacity = 0.075 + 0.03 * Math.sin(time * 2.1);
 
     this._fx(dt, pose);
+    this._updateSpeedStreaks(dt, pose);
     this.gl.render(this.scene, this.camera);
   }
 }

@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export const CONFIG = {
   physics: {
@@ -50,11 +50,13 @@ export const CONFIG = {
     wallMinSpeedKeep: 0.7,    // hard hits never scrub below this share of sliding speed
     wallAlignRate: 9,         // how quickly the nose is pulled along the wall (1/s)
     wallHitSpeed: 2.2,        // normal impact speed (m/s) that counts as a hit
+    wallScrapeDrag: 12,       // m/s^2 bled off while scraping a wall at speed
+    wallScrapeMinSpeed: 12,   // scrape drag fades below this speed so walls never stop the car dead
   },
 
   camera: {
     fov: 62,
-    maxFov: 78,
+    maxFov: 90,
     boostFovAdd: 3,
     driftFovAdd: 1.5,
     near: 0.3,
@@ -74,20 +76,17 @@ export const CONFIG = {
     shakeMax: 0.35,
   },
 
-  track: {
-    // Closed Catmull-Rom loop (x, z in metres). Driving direction follows the list.
-    controlPoints: [
-      [-86, 58], [-20, 58], [46, 58],      // main straight
-      [98, 50], [133, 22], [136, -18], [114, -52], [74, -70],   // turn 1 sweeper
-      [34, -60], [-6, -78], [-46, -64],    // esses
-      [-86, -46], [-128, -36], [-168, -36], [-200, -14], [-202, 20], [-172, 44], [-122, 52], // hairpin + final corner
-    ],
-    sampleSpacing: 1.5,   // metres between centreline samples
-    halfWidth: 7,         // road half-width (m) — walls sit here
-    startPoint: [-58, 58],
-    gridBack: 9,          // car starts this many metres before the start line
-    laps: 3,
-    checkpoints: 20,      // ordered checkpoints per lap (including the finish line)
+  // Light speed streaks drawn around the screen edges at high speed.
+  speedFx: {
+    streakCount: 38,
+    streakMinShare: 0.55,    // share of max speed where streaks start to show
+    streakOpacity: 0.55,
+    streakInner: 0.72,       // band start (share of distance from centre to edge)
+    streakOuter: 1.32,       // wrap-out radius, beyond the screen corner
+    streakLengthMin: 0.10,
+    streakLengthMax: 0.30,
+    streakThickness: 0.0045,
+    streakSpeed: 1.25,       // outward cycles per second at full intensity
   },
 
   render: {
@@ -120,6 +119,7 @@ export const CONFIG = {
     roadLine: 0x8f7bff,
     roadEdgeLeft: 0x14f1ff,
     roadEdgeRight: 0xff2bd6,
+    shortcutEdge: 0xffd23d,
     wall: 0x241442,
     wallRailLeft: 0x14f1ff,
     wallRailRight: 0xff2bd6,
@@ -139,6 +139,7 @@ export const CONFIG = {
     sparkDrift: 0x4ff6ff,
     sparkDriftBoost: 0xffd23d,
     sparkWall: 0xffb347,
+    streak: [0xffffff, 0x8df9ff, 0xa98bff, 0xff2bd6],
   },
 
   // 1 car, 4 colours. Order matches the swatches in the menu.
@@ -150,7 +151,7 @@ export const CONFIG = {
   ],
 
   storage: {
-    bestLapKey: 'wr_best_lap_v1',
+    bestLapPrefix: 'wr_best_lap_', // + map id + '_v' + map trackVersion
     carColorKey: 'wr_car_color_v1',
   },
 };

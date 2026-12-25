@@ -130,6 +130,33 @@ export class Hud {
     g.strokeStyle = 'rgba(16, 8, 44, 0.95)';
     g.lineWidth = 9;
     g.stroke();
+
+    // Shortcut (amber, narrower).
+    const sc = t.shortcut;
+    if (sc) {
+      const traceShortcut = () => {
+        g.beginPath();
+        for (let i = 0; i < sc.count; i++) {
+          const x = sc.x[i] * scale + ox;
+          const y = sc.z[i] * scale + oy;
+          if (i === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+      };
+      traceShortcut();
+      g.strokeStyle = 'rgba(255, 210, 61, 0.2)';
+      g.lineWidth = 12;
+      g.stroke();
+      traceShortcut();
+      g.strokeStyle = 'rgba(16, 8, 44, 0.95)';
+      g.lineWidth = 7;
+      g.stroke();
+      traceShortcut();
+      g.strokeStyle = '#ffd23d';
+      g.lineWidth = 2.4;
+      g.stroke();
+    }
+
     // Neon loop.
     const grad = g.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, '#19f4ff');
