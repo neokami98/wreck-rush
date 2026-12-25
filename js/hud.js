@@ -1,0 +1,298 @@
+// Wreck Rush — DOM HUD, minimap, overlays.
+
+import { CONFIG } from './config.js';
+
+export function formatTime(seconds) {
+  if (seconds == null || !isFinite(seconds) || seconds < 0) return '--:--.--';
+  const total = Math.floor(seconds * 100 + 1e-6);
+  const cs = total % 100;
+  const s = Math.floor(total / 100) % 60;
+  const m = Math.floor(total / 6000);
+  return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function hex(color) {
+  return '#' + color.toString(16).padStart(6, '0');
+}
+
+export class Hud {
+  constructor(track, callbacks = {}) {
+    this.track = track;
+    this.cb = callbacks;
+
+    const $ = (id) => document.getElementById(id);
+    this.elHud = $('hud');
+    this.elStart = $('start-overlay');
+    this.elFinish = $('finish-overlay');
+    this.elLap = $('lap-label');
+    this.elTimer = $('timer');
+    this.elBest = $('best-lap');
+    this.elLast = $('last-lap');
+    this.elSpeed = $('speed-value');
+    this.elSpeedFill = $('speed-fill');
+    this.elBoost = $('boost-tag');
+    this.elToast = $('toast');
+    this.elVersion = $('hud-version');
+    this.elMenuVersion = $('menu-version');
+    this.elMenuBest = $('menu-best');
+    this.elSwatches = $('swatches');
+    this.elColourName = $('colour-name');
+    this.elFinishTotal = $('finish-total');
+    this.elFinishBest = $('finish-best');
+    this.elFinishLaps = $('finish-laps');
+    this.elMinimap = $('minimap');
+    this.elFullscreen = $('fullscreen-btn');
+
+    // Last values written to the DOM (skip redundant work).
+    this._lap = '';
+    this._timer = '';
+    this._best = '';
+    this._last = '';
+    this._speed = -1;
+    this._boost = false;
+    this._fill = -1;
+    this._minimapFrame = 0;
+
+    this._setupSwatches();
+    this._setupMinimap();
+  }
+
+  setVersion(version) {
+    const text = 'v' + version;
+    this.elVersion.textContent = text;
+    this.elMenuVersion.textContent = 'Wreck Rush ' + text;
+  }
+
+  _setupSwatches() {
+    this.swatches = [];
+    CONFIG.carColors.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.style.setProperty('--swatch', hex(c.body));
+      b.title = c.name;
+      b.setAttribute('aria-label', c.name);
+      b.addEventListener('click', () => {
+        if (this.cb.onColour) this.cb.onColour(i);
+      });
+      this.elSwatches.appendChild(b);
+      this.swatches.push(b);
+    });
+  }
+
+  setColour(index) {
+    this.swatches.forEach((b, i) => b.classList.toggle('selected', i === index));
+    this.elColourName.textContent = CONFIG.carColors[index].name;
+  }
+
+  // ---------------------------------------------------------------- map
+
+  _setupMinimap() {
+    const W = this.elMinimap.width;
+    const H = this.elMinimap.height;
+    const pad = 30;
+    const b = this.track.bounds;
+    const spanX = b.maxX - b.minX;
+    const spanZ = b.maxZ - b.minZ;
+    const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
+    const ox = (W - spanX * scale) / 2 - b.minX * scale;
+    const oy = (H - spanZ * scale) / 2 - b.minZ * scale;
+    this._mapScale = scale;
+    this._mapOx = ox;
+    this._mapOy = oy;
+
+    const base = document.createElement('canvas');
+    base.width = W;
+    base.height = H;
+    const g = base.getContext('2d');
+    const t = this.track;
+    const tracePath = () => {
+      g.beginPath();
+      for (let i = 0; i <= t.count; i += 2) {
+        const j = i % t.count;
+        const x = t.x[j] * scale + ox;
+        const y = t.z[j] * scale + oy;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.closePath();
+    };
+
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    // Fake glow.
+    tracePath();
+    g.strokeStyle = 'rgba(25, 244, 255, 0.22)';
+    g.lineWidth = 16;
+    g.stroke();
+    // Dark road bed.
+    tracePath();
+    g.strokeStyle = 'rgba(16, 8, 44, 0.95)';
+    g.lineWidth = 9;
+    g.stroke();
+    // Neon loop.
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#19f4ff');
+    grad.addColorStop(0.55, '#8a78ff');
+    grad.addColorStop(1, '#ff2bd6');
+    tracePath();
+    g.strokeStyle = grad;
+    g.lineWidth = 3.2;
+    g.stroke();
+
+    // Start/finish tick.
+    const sx = t.x[0] * scale + ox;
+    const sy = t.z[0] * scale + oy;
+    const nx = t.nx[0];
+    const nz = t.nz[0];
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(sx - nx * 9, sy - nz * 9);
+    g.lineTo(sx + nx * 9, sy + nz * 9);
+    g.stroke();
+
+    this._mapBase = base;
+    this._mapG = this.elMinimap.getContext('2d');
+  }
+
+  _drawMinimap(x, z, yaw) {
+    const g = this._mapG;
+    const W = this.elMinimap.width;
+    const H = this.elMinimap.height;
+    const scale = this._mapScale;
+    g.clearRect(0, 0, W, H);
+    g.drawImage(this._mapBase, 0, 0);
+
+    const px = x * scale + this._mapOx;
+    const py = z * scale + this._mapOy;
+    // Heading tick.
+    const dx = Math.sin(yaw) * 16;
+    const dz = Math.cos(yaw) * 16;
+    g.strokeStyle = 'rgba(255, 210, 61, 0.95)';
+    g.lineWidth = 3;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(px, py);
+    g.lineTo(px + dx, py + dz);
+    g.stroke();
+    // Dot with glow.
+    g.fillStyle = 'rgba(255, 43, 214, 0.4)';
+    g.beginPath();
+    g.arc(px, py, 11, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(px, py, 4.6, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // ------------------------------------------------------------ overlays
+
+  showMenu() {
+    this.elStart.classList.remove('hidden');
+    this.elFinish.classList.add('hidden');
+    this.elHud.classList.add('hidden');
+    document.body.classList.remove('playing');
+    this._resetCaches();
+  }
+
+  showRace() {
+    this.elStart.classList.add('hidden');
+    this.elFinish.classList.add('hidden');
+    this.elHud.classList.remove('hidden');
+    document.body.classList.add('playing');
+    this._resetCaches();
+  }
+
+  showFinish(total, best, laps) {
+    this.elFinishTotal.textContent = formatTime(total);
+    this.elFinishBest.textContent = formatTime(best);
+    this.elFinishLaps.textContent = '';
+    laps.forEach((t, i) => {
+      const li = document.createElement('li');
+      if (t === best) li.className = 'best';
+      const label = document.createElement('span');
+      label.textContent = 'LAP ' + (i + 1);
+      li.appendChild(label);
+      li.appendChild(document.createTextNode(formatTime(t)));
+      this.elFinishLaps.appendChild(li);
+    });
+    this.elFinish.classList.remove('hidden');
+    document.body.classList.remove('playing');
+  }
+
+  _resetCaches() {
+    this._lap = '';
+    this._timer = '';
+    this._best = '';
+    this._last = '';
+    this._speed = -1;
+    this._fill = -1;
+  }
+
+  toast(text, gold = false) {
+    const el = this.elToast;
+    el.textContent = text;
+    el.classList.toggle('gold', gold);
+    el.classList.remove('show');
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add('show');
+  }
+
+  setBest(best) {
+    this.elMenuBest.textContent = formatTime(best);
+  }
+
+  setFullscreenVisible(visible) {
+    this.elFullscreen.classList.toggle('hidden', !visible);
+  }
+
+  // Called every rendered frame with the reused `info` object.
+  update(info) {
+    // Lap label.
+    const lapText = `LAP ${info.lap}/${info.laps}`;
+    if (lapText !== this._lap) {
+      this._lap = lapText;
+      this.elLap.textContent = lapText;
+    }
+
+    // Timer (main.js decides whether this is lap time or frozen total time).
+    const timeText = formatTime(info.time);
+    if (timeText !== this._timer) {
+      this._timer = timeText;
+      this.elTimer.textContent = timeText;
+    }
+
+    const bestText = formatTime(info.bestLap);
+    if (bestText !== this._best) {
+      this._best = bestText;
+      this.elBest.textContent = bestText;
+    }
+    const lastText = formatTime(info.lastLap);
+    if (lastText !== this._last) {
+      this._last = lastText;
+      this.elLast.textContent = lastText;
+    }
+
+    const kmh = Math.round(info.speedKmh);
+    if (kmh !== this._speed) {
+      this._speed = kmh;
+      this.elSpeed.textContent = String(kmh);
+    }
+    const fill = Math.max(0, Math.min(1, info.speedKmh / info.maxKmh));
+    const pct = Math.round(fill * 100);
+    if (pct !== this._fill) {
+      this._fill = pct;
+      this.elSpeedFill.style.width = pct + '%';
+    }
+    if (info.boosting !== this._boost) {
+      this._boost = info.boosting;
+      this.elBoost.classList.toggle('on', info.boosting);
+    }
+
+    this._drawMinimap(info.x, info.z, info.yaw);
+  }
+}
+
+export default Hud;

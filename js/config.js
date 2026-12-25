@@ -1,0 +1,158 @@
+// Wreck Rush — every tunable number lives here.
+
+export const VERSION = '0.1.0';
+
+export const CONFIG = {
+  physics: {
+    step: 1 / 60,        // fixed physics tick (60 Hz)
+    maxFrameDt: 0.25,    // longer frames (tab switches, stalls) are skipped
+  },
+
+  car: {
+    // Auto-throttle
+    topSpeed: 36,             // m/s (~130 km/h)
+    accel: 19,                // m/s^2 at standstill, tapers near top speed
+    brakeDecel: 32,           // m/s^2 when braking without steering
+    reverseMaxSpeed: 9,       // m/s
+    reverseAccel: 16,         // m/s^2
+    reverseEnterSpeed: 1.2,   // below this forward speed, brake starts stopping the car
+    reverseDelay: 0.25,       // seconds held at standstill before reverse engages
+    coastDecel: 7,            // m/s^2 when coasting (after the finish line)
+    overspeedDecel: 14,       // m/s^2 bleed-off above the current speed cap
+
+    // Steering
+    steerRate: 7.5,           // steering input build-up per second
+    steerReturn: 10,          // steering recentre per second
+    turnRate: 2.2,            // rad/s at full lock at low speed
+    turnFalloff: 0.3,         // share of turn rate lost at top speed
+    turnFullSpeed: 6,         // m/s at which full turn rate is available
+
+    // Grip and drift
+    grip: 12,                 // how fast travel direction follows heading (1/s)
+    driftGrip: 4.8,           // same, while drifting (lower = wider slide)
+    driftTurnMul: 1.42,       // extra steering lock while drifting
+    driftSteerEnter: 0.18,    // minimum steering to start a drift
+    driftSteerExit: 0.08,     // drift ends below this steering
+    driftMinSpeed: 9,         // m/s needed to start and hold a drift
+    driftThrottle: 0.65,      // share of engine power kept while drifting
+    driftDrag: 7,             // speed scrub (m/s^2) at a full-slip drift
+    driftFullSlip: 0.6,       // slip angle (rad, ~34 deg) that counts as full slip
+
+    // Drift mini-boost (reward for a clean drift)
+    driftBoostMinTime: 0.55,  // seconds of drift needed to earn the boost
+    driftBoostTime: 0.6,      // boost duration in seconds
+    driftBoostSpeed: 5,       // extra top speed while boosting (m/s)
+    driftBoostAccel: 12,      // extra acceleration while boosting (m/s^2)
+
+    // Walls (slide, never stop dead)
+    halfWidth: 0.95,          // collision half-width of the car (m)
+    wallScrub: 0.5,           // share of head-on impact speed scrubbed off the slide
+    wallMinSpeedKeep: 0.7,    // hard hits never scrub below this share of sliding speed
+    wallAlignRate: 9,         // how quickly the nose is pulled along the wall (1/s)
+    wallHitSpeed: 2.2,        // normal impact speed (m/s) that counts as a hit
+  },
+
+  camera: {
+    fov: 62,
+    maxFov: 78,
+    boostFovAdd: 3,
+    driftFovAdd: 1.5,
+    near: 0.3,
+    far: 1600,
+    distance: 6.6,
+    height: 2.8,
+    lookAhead: 4.2,
+    lookHeight: 1.05,
+    posStiffness: 7.5,
+    lookStiffness: 11,
+    fovStiffness: 4.5,
+    reverseDistanceAdd: 1.5,
+    idleRadius: 10.5,
+    idleHeight: 3.1,
+    idleSpeed: 0.22,
+    shakeDecay: 7,
+    shakeMax: 0.35,
+  },
+
+  track: {
+    // Closed Catmull-Rom loop (x, z in metres). Driving direction follows the list.
+    controlPoints: [
+      [-86, 58], [-20, 58], [46, 58],      // main straight
+      [98, 50], [133, 22], [136, -18], [114, -52], [74, -70],   // turn 1 sweeper
+      [34, -60], [-6, -78], [-46, -64],    // esses
+      [-86, -46], [-128, -36], [-168, -36], [-200, -14], [-202, 20], [-172, 44], [-122, 52], // hairpin + final corner
+    ],
+    sampleSpacing: 1.5,   // metres between centreline samples
+    halfWidth: 7,         // road half-width (m) — walls sit here
+    startPoint: [-58, 58],
+    gridBack: 9,          // car starts this many metres before the start line
+    laps: 3,
+    checkpoints: 20,      // ordered checkpoints per lap (including the finish line)
+  },
+
+  render: {
+    maxPixelRatio: 2,
+    fogNear: 150,
+    fogFar: 620,
+    edgeLineWidth: 0.3,
+    wallHeight: 0.95,
+    wallOffset: 0.28,     // how far outside the road edge the barrier sits
+    postSpacing: 12,      // metres between neon marker posts
+    postOffset: 2.4,      // metres outside the road edge
+    skyRadius: 1000,
+    sunElevation: 0.075,
+    sunAzimuth: [-0.78, -0.62], // direction of the low sun (x, z)
+  },
+
+  colors: {
+    skyTop: 0x070316,
+    skyMid: 0x2b0c57,
+    skyHorizon: 0xff5f8a,
+    skyHorizonWarm: 0xffa14a,
+    skyGround: 0x1a0836,
+    fog: 0x3a1258,
+    sunCore: 0xffd27a,
+    sunEdge: 0xff4f8f,
+    moon: 0xa9c8ff,
+    ground: 0x120826,
+    gridLine: 0x34195c,
+    road: 0x191030,
+    roadLine: 0x8f7bff,
+    roadEdgeLeft: 0x14f1ff,
+    roadEdgeRight: 0xff2bd6,
+    wall: 0x241442,
+    wallRailLeft: 0x14f1ff,
+    wallRailRight: 0xff2bd6,
+    gantry: 0x1c1038,
+    postA: 0x19f4ff,
+    postB: 0xff2bd6,
+    postC: 0xc6ff3d,
+    crystalA: 0x19f4ff,
+    crystalB: 0xff2bd6,
+    tower: 0x1d1138,
+    towerNeon: [0x19f4ff, 0xff2bd6, 0xffd23d],
+    mountain: 0x160b30,
+    hemiSky: 0x8a6bff,
+    hemiGround: 0x2a0f3f,
+    warmLight: 0xff8b6b,
+    coolLight: 0x4d7dff,
+    sparkDrift: 0x4ff6ff,
+    sparkDriftBoost: 0xffd23d,
+    sparkWall: 0xffb347,
+  },
+
+  // 1 car, 4 colours. Order matches the swatches in the menu.
+  carColors: [
+    { name: 'Cyan Storm',   body: 0x18d9ff, accent: 0xe8fdff, glow: 0x14f1ff },
+    { name: 'Magenta Mayhem', body: 0xff2bd6, accent: 0xffe3fb, glow: 0xff2bd6 },
+    { name: 'Volt Lime',    body: 0xb8ff2e, accent: 0xf4ffd6, glow: 0xc6ff3d },
+    { name: 'Sunset Orange', body: 0xff7a2b, accent: 0xfff0dc, glow: 0xffb03d },
+  ],
+
+  storage: {
+    bestLapKey: 'wr_best_lap_v1',
+    carColorKey: 'wr_car_color_v1',
+  },
+};
+
+export default CONFIG;

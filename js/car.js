@@ -1,0 +1,336 @@
+// Wreck Rush — arcade car physics. Pure math (no rendering, no DOM).
+//
+// The car has a heading (yaw) and a direction of travel (travel). Normally
+// travel follows yaw almost instantly (grip). While drifting the travel
+// direction follows slowly, so the nose points into the corner while the car
+// slides — without scrubbing all the speed away. No spin-outs: the slip angle
+// is bounded by yawRate / grip.
+
+import { CONFIG } from './config.js';
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+// Shortest signed angle from a to b.
+function angleDelta(a, b) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export class Car {
+  constructor(cfg = CONFIG.car) {
+    this.cfg = cfg;
+
+    // Current physics state
+    this.x = 0;
+    this.z = 0;
+    this.yaw = 0;          // heading
+    this.travel = 0;       // direction of travel (forward driving)
+    this.speed = 0;        // signed speed along travel: + forward, - reverse (m/s)
+    this.vx = 0;
+    this.vz = 0;
+    this.steer = 0;        // smoothed steering: -1 left .. +1 right
+    this.slipAngle = 0;    // yaw - travel (rad), positive = nose left of travel
+    this.slipSpeed = 0;    // sideways speed (m/s), for effects
+    this.drifting = false;
+    this.driftTime = 0;
+    this.boostTime = 0;
+    this.braking = false;
+    this.coasting = false;
+    this.reverseHeld = false;
+    this.stillTime = 0;
+    this.wallContact = 0;  // 1 while scraping a wall
+    this.wallSide = 0;     // -1 left wall, +1 right wall
+    this.longAccel = 0;    // last longitudinal acceleration, for body pitch
+
+    // Track progress
+    this.s = 0;
+
+    // Previous state for render interpolation
+    this.prevX = 0;
+    this.prevZ = 0;
+    this.prevYaw = 0;
+    this.prevS = 0;
+
+    // Scratch objects (never allocate inside step)
+    this.proj = { s: 0, cx: 0, cz: 0, tx: 0, tz: 0, nx: 0, nz: 0, lateral: 0, index: 0 };
+    this._pose = { x: 0, z: 0, tx: 0, tz: 0, nx: 0, nz: 0, yaw: 0 };
+  }
+
+  reset(track) {
+    const g = track.gridPose(this._pose);
+    this.x = g.x;
+    this.z = g.z;
+    this.yaw = g.yaw;
+    this.travel = g.yaw;
+    this.speed = 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.steer = 0;
+    this.slipAngle = 0;
+    this.slipSpeed = 0;
+    this.drifting = false;
+    this.driftTime = 0;
+    this.boostTime = 0;
+    this.braking = false;
+    this.coasting = false;
+    this.reverseHeld = false;
+    this.stillTime = 0;
+    this.wallContact = 0;
+    this.wallSide = 0;
+    this.longAccel = 0;
+    this.prevX = this.x;
+    this.prevZ = this.z;
+    this.prevYaw = this.yaw;
+    track.projectInto(this.x, this.z, this.proj);
+    this.s = this.proj.s;
+    this.prevS = this.s;
+  }
+
+  // Advances one fixed physics step.
+  // input:  { steer: -1..1, brake: boolean, coast?: boolean }
+  // events: optional array that receives plain event objects.
+  step(dt, input, track, events) {
+    const P = this.cfg;
+    this.prevX = this.x;
+    this.prevZ = this.z;
+    this.prevYaw = this.yaw;
+    this.prevS = this.s;
+
+    // 1. Smooth steering toward the target.
+    const target = clamp(input.steer || 0, -1, 1);
+    const dSteer = target - this.steer;
+    if (dSteer !== 0) {
+      const towardOrAway = target * this.steer < 0 || Math.abs(target) > Math.abs(this.steer);
+      const maxStep = (towardOrAway ? P.steerRate : P.steerReturn) * dt;
+      this.steer += clamp(dSteer, -maxStep, maxStep);
+    }
+
+    let speed = this.speed;
+    const brakeHeld = !!input.brake;
+    const absSteer = Math.abs(this.steer);
+    const slipBefore = angleDelta(this.travel, this.yaw); // + = nose left of travel
+
+    // 2. Drift state machine (hysteresis on steering).
+    if (brakeHeld && speed > P.driftMinSpeed && absSteer > P.driftSteerEnter) {
+      this.drifting = true;
+      this.driftTime += dt;
+    } else if (this.drifting) {
+      if (!brakeHeld || speed < P.driftMinSpeed || absSteer < P.driftSteerExit) {
+        this.drifting = false;
+        if (this.driftTime >= P.driftBoostMinTime) {
+          this.boostTime = P.driftBoostTime;
+          if (events) events.push({ type: 'driftBoost' });
+        }
+        this.driftTime = 0;
+      } else {
+        this.driftTime += dt;
+      }
+    }
+    const boosting = this.boostTime > 0;
+    const cap = P.topSpeed + (boosting ? P.driftBoostSpeed : 0);
+
+    // 3. Longitudinal acceleration.
+    let accel = 0;
+    let holdStill = false;
+    this.braking = false;
+    this.coasting = !!input.coast;
+    if (brakeHeld) {
+      if (speed > P.reverseEnterSpeed) {
+        this.braking = true;
+        this.reverseHeld = false;
+        this.stillTime = 0;
+        if (this.drifting) {
+          const ratio = clamp(speed / P.topSpeed, 0, 1);
+          const drag = P.driftDrag * clamp(Math.abs(slipBefore) / P.driftFullSlip, 0, 1);
+          accel = P.accel * (1 - ratio * ratio) * P.driftThrottle - drag;
+        } else {
+          accel = -P.brakeDecel;
+        }
+      } else if (speed > 0) {
+        // Rolling slowly forward: finish the stop first.
+        accel = -P.brakeDecel;
+        this.reverseHeld = false;
+        this.stillTime = 0;
+      } else {
+        // At a standstill with brake held: wait a beat, then reverse.
+        if (!this.reverseHeld) {
+          this.stillTime += dt;
+          if (this.stillTime >= P.reverseDelay) this.reverseHeld = true;
+        }
+        if (this.reverseHeld) {
+          if (speed > -P.reverseMaxSpeed) accel = -P.reverseAccel;
+        } else {
+          holdStill = true;
+        }
+      }
+    } else {
+      this.reverseHeld = false;
+      this.stillTime = 0;
+      if (this.coasting) {
+        accel = speed > 0 ? -P.coastDecel : speed < 0 ? P.coastDecel : 0;
+      } else if (speed < 0) {
+        accel = P.brakeDecel; // let go of brake while reversing: snap back to forward
+      } else if (speed < cap) {
+        const ratio = speed / cap;
+        let a = P.accel * (1 - ratio * ratio);
+        if (this.drifting) {
+          const drag = P.driftDrag * clamp(Math.abs(slipBefore) / P.driftFullSlip, 0, 1);
+          a = a * P.driftThrottle - drag;
+        } else if (boosting) {
+          a += P.driftBoostAccel;
+        }
+        accel = a;
+      } else {
+        accel = -P.overspeedDecel;
+      }
+    }
+    this.longAccel = accel;
+
+    let newSpeed = holdStill ? 0 : speed + accel * dt;
+    if (accel > 0 && speed <= cap && newSpeed > cap) newSpeed = cap;
+    if (brakeHeld && !this.reverseHeld && newSpeed < 0) newSpeed = 0;
+    if (brakeHeld && !this.drifting && speed > -P.reverseMaxSpeed && newSpeed < -P.reverseMaxSpeed) {
+      newSpeed = -P.reverseMaxSpeed;
+    }
+    if (this.coasting && newSpeed * speed < 0) newSpeed = 0;
+    speed = newSpeed;
+
+    // Boost timer ticks down unless we are drifting (a drift keeps it in reserve).
+    if (boosting && !this.drifting) {
+      this.boostTime = Math.max(0, this.boostTime - dt);
+    }
+
+    // 4. Steering rotates the nose. Positive input = right; right turns
+    //    decrease yaw in this coordinate convention.
+    const speedAbs = Math.abs(speed);
+    const dir = speed >= 0 ? 1 : -1;
+    const blend = clamp(speedAbs / P.turnFullSpeed, 0, 1);
+    let turn = P.turnRate * (1 - P.turnFalloff * clamp(speedAbs / P.topSpeed, 0, 1));
+    if (this.drifting) turn *= P.driftTurnMul;
+    const yawRate = -this.steer * turn * blend * dir;
+    this.yaw += yawRate * dt;
+
+    // 5. Travel direction catches up with the heading (grip).
+    if (speed > 0) {
+      const grip = this.drifting ? P.driftGrip : P.grip;
+      this.travel += angleDelta(this.travel, this.yaw) * (1 - Math.exp(-grip * dt));
+    } else {
+      this.travel = this.yaw; // reverse and standstill drive straight along the heading
+    }
+
+    // 6. World velocity and integration.
+    this.speed = speed;
+    let vx = speed * Math.sin(this.travel);
+    let vz = speed * Math.cos(this.travel);
+    this.x += vx * dt;
+    this.z += vz * dt;
+
+    // 7. Walls: clamp to the road and slide along the barrier.
+    const proj = this.proj;
+    track.projectInto(this.x, this.z, proj);
+    const limit = track.halfWidth - P.halfWidth;
+    const wasContact = this.wallContact === 1;
+    this.wallContact = 0;
+    this.wallImpact = 0;
+    if (Math.abs(proj.lateral) > limit) {
+      const side = proj.lateral > 0 ? 1 : -1;
+      this.x = proj.cx + proj.nx * limit * side;
+      this.z = proj.cz + proj.nz * limit * side;
+
+      // Inward normal (points back into the road).
+      const wX = -proj.nx * side;
+      const wZ = -proj.nz * side;
+      const vOut = -(vx * wX + vz * wZ); // > 0 means moving into the wall
+      if (vOut > 0) {
+        // Remove the into-wall component, keep the tangential slide.
+        const vn = vx * wX + vz * wZ;
+        vx -= wX * vn;
+        vz -= wZ * vn;
+        const impact = vOut;
+
+        // A fresh impact scrubs some sliding speed; continuous scraping does not.
+        if (!wasContact) {
+          const keep = Math.max(P.wallMinSpeedKeep, 1 - P.wallScrub * clamp(impact / P.topSpeed, 0, 1));
+          vx *= keep;
+          vz *= keep;
+        }
+
+        // The wall pulls the nose along the barrier so the car slides.
+        if (speed > 0) {
+          const vt = vx * proj.tx + vz * proj.tz;
+          if (Math.abs(vt) > 1.5) {
+            const dirSign = vt >= 0 ? 1 : -1;
+            const tangentYaw = Math.atan2(proj.tx * dirSign, proj.tz * dirSign);
+            const k = 1 - Math.exp(-P.wallAlignRate * dt);
+            this.yaw += angleDelta(this.yaw, tangentYaw) * k;
+          }
+        }
+        if (((!wasContact && impact >= P.wallHitSpeed) || impact >= P.wallHitSpeed * 2.5) && events) {
+          events.push({
+            type: 'wallHit',
+            x: this.x - wX * P.halfWidth,
+            z: this.z - wZ * P.halfWidth,
+            impact,
+            side,
+          });
+        }
+        this.wallImpact = impact;
+      }
+
+      // Rebuild speed / travel from the slid velocity.
+      if (speed >= 0) {
+        const mag = Math.hypot(vx, vz);
+        this.speed = mag;
+        if (mag > 0.01) this.travel = Math.atan2(vx, vz);
+      } else {
+        const fwd = vx * Math.sin(this.yaw) + vz * Math.cos(this.yaw);
+        this.speed = Math.min(0, fwd);
+        this.travel = this.yaw;
+      }
+      this.wallContact = 1;
+      this.wallSide = side;
+      speed = this.speed;
+      vx = speed * Math.sin(this.travel);
+      vz = speed * Math.cos(this.travel);
+    }
+    this.vx = vx;
+    this.vz = vz;
+
+    // 8. Refresh slip and progress for HUD, effects and the next step.
+    this.slipAngle = angleDelta(this.travel, this.yaw);
+    this.slipSpeed = Math.abs(this.speed * Math.sin(this.slipAngle));
+    this.s = proj.s;
+  }
+
+  get speedKmh() {
+    return Math.abs(this.speed) * 3.6;
+  }
+
+  // Fill `out` with the render pose interpolated between the last two steps.
+  interpolate(alpha, out) {
+    out.x = this.prevX + (this.x - this.prevX) * alpha;
+    out.z = this.prevZ + (this.z - this.prevZ) * alpha;
+    out.yaw = this.prevYaw + angleDelta(this.prevYaw, this.yaw) * alpha;
+    out.speed = this.speed;
+    out.speedKmh = Math.abs(this.speed) * 3.6;
+    out.steer = this.steer;
+    out.drifting = this.drifting;
+    out.driftTime = this.driftTime;
+    out.boostTime = this.boostTime;
+    out.boosting = this.boostTime > 0;
+    out.braking = this.braking;
+    out.slip = this.slipSpeed;
+    out.slipAngle = this.slipAngle;
+    out.wallContact = this.wallContact;
+    out.wallSide = this.wallSide;
+    out.longAccel = this.longAccel;
+    out.s = this.prevS + (this.s - this.prevS) * alpha;
+    return out;
+  }
+}
+
+export default Car;
