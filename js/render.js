@@ -1918,7 +1918,7 @@ export class Renderer {
     }
   }
 
-  // Remote cars: ~100 ms interpolation (MpSession.sampleRemote), wreck burst,
+  // Remote cars: shared predicted pose (MpSession.sampleRemote), wreck burst,
   // low-health smoke and flashing respawn protection.
   _updateRemotes(dt) {
     const mp = this.mpSession;
@@ -1927,7 +1927,7 @@ export class Renderer {
       for (let i = 0; i < rigs.length; i++) if (rigs[i]) rigs[i].car.root.visible = false;
       return;
     }
-    const now = mp.now();
+    const now = mp.frameTime;
     const st = this._remoteSt;
     const H = CONFIG.multiplayer.health;
     for (let i = 0; i < rigs.length; i++) {
@@ -2033,9 +2033,8 @@ export class Renderer {
     if (this.mode !== 'race') return;
     const closing = ev.closing || 0;
     const k = clamp(closing / 16, 0.25, 1);
-    const hard = (ev.damage || 0) > 0;
+    const hard = closing >= CONFIG.multiplayer.bump.solidSpeed;
     this.shake = Math.min(CONFIG.camera.shakeMax, Math.max(this.shake, (hard ? 0.17 : 0.075) * k));
-    if (!ev.fx) return;
     const c = this.bumpSpark;
     const n = Math.round((hard ? 18 : 8) * k * (this.lowFx ? 0.3 : 1));
     for (let i = 0; i < n; i++) {

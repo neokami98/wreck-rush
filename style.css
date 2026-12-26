@@ -1610,6 +1610,15 @@ body.portrait-lock #rotate-overlay {
   to { box-shadow: 0 0 12px rgba(255, 43, 85, 0.8); }
 }
 
+#net-stats {
+  font-size: clamp(10px, 2.3vmin, 13px);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  color: var(--cyan);
+}
+
+#net-stats:empty { display: none; }
+
 .mp-note {
   margin-top: 2px;
   font-size: clamp(10px, 1.9vmin, 12px);

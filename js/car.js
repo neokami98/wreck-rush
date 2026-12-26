@@ -20,9 +20,20 @@ function angleDelta(a, b) {
   return d;
 }
 
+const B = CONFIG.multiplayer.bump;
+
+// Support of the rotated body along the rail normal, including the splitter.
+export function railLimit(proj, yaw) {
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  return proj.halfWidth - B.railMargin
+    - B.bodyHalfLength * Math.abs(sin * proj.nx + cos * proj.nz)
+    - B.bodyHalfWidth * Math.abs(cos * proj.nx - sin * proj.nz);
+}
+
 export class Car {
   constructor(cfg = CONFIG.car) {
     this.cfg = cfg;
+    this.clearImpulse();
 
     // Current physics state
     this.x = 0;
@@ -91,6 +102,7 @@ export class Car {
 
   // Zero motion at the current x/z/yaw (used by reset, grid and respawn).
   _settle(track) {
+    this.clearImpulse();
     this.travel = this.yaw;
     this.speed = 0;
     this.vx = 0;
@@ -135,6 +147,7 @@ export class Car {
     if (this.health <= 0) {
       this.health = 0;
       this.wrecked = true;
+      this.clearImpulse();
       this.respawnTimer = H.wreckRespawn;
       this.speed = 0;
       this.vx = 0;
@@ -170,24 +183,53 @@ export class Car {
     return 'respawned';
   }
 
-  // Clamp position to the road (after a bump push), without touching speed.
-  keepOnRoad(track) {
-    const proj = track.projectInto(this.x, this.z, this.proj);
-    const limit = proj.halfWidth - this.cfg.halfWidth;
-    if (Math.abs(proj.lateral) <= limit) return;
-    const side = proj.lateral > 0 ? 1 : -1;
-    let ox = this.x - proj.cx;
-    let oz = this.z - proj.cz;
-    let ol = Math.hypot(ox, oz);
-    if (ol < 1e-6) {
-      ox = proj.nx * side;
-      oz = proj.nz * side;
-      ol = 1;
+  clearImpulse() {
+    this.kickX = this.kickZ = 0;
+    this.pendingX = this.pendingZ = this.pendingSpeed = this.kickTime = 0;
+    this.railRecovery = 0;
+  }
+
+  // Keep body motion separate from tyre grip so steering stays responsive.
+  knock(nx, nz, closing, role, side) {
+    const fx = Math.sin(this.travel), fz = Math.cos(this.travel);
+    const along = nx * fx + nz * fz;
+    const strength = Math.min(B.maxImpulse, closing * B.impulseShare);
+    let across = nx * fz - nz * fx;
+    if (role === 'victim' && Math.abs(across) < B.glance) {
+      across = (Math.abs(across) > 0.03 ? Math.sign(across) : side) * B.glance;
+    } else if (role === 'headon' && Math.abs(across) < B.glance) {
+      // Opposing headings deflect to the same side in each driver's frame.
+      across = (Math.sign(across) || 1) * B.glance;
     }
-    ox /= ol;
-    oz /= ol;
-    this.x = proj.cx + ox * limit;
-    this.z = proj.cz + oz * limit;
+    const kick = across * strength * (role === 'rammer' ? 0.55 : 1);
+    this.pendingX = clamp(this.pendingX + fz * kick, -B.maxImpulse, B.maxImpulse);
+    this.pendingZ = clamp(this.pendingZ - fx * kick, -B.maxImpulse, B.maxImpulse);
+    this.pendingSpeed = clamp(this.pendingSpeed + along * strength * 0.65, -B.maxImpulse, B.maxImpulse);
+    this.kickTime = B.impulseTime;
+  }
+
+  // Cancel outward pressure, including the undelivered part of a ram.
+  rebound(ox, oz, impact) {
+    const pending = Math.max(0, this.pendingX * ox + this.pendingZ * oz);
+    this.pendingX -= pending * ox;
+    this.pendingZ -= pending * oz;
+    const outward = Math.max(0, this.kickX * ox + this.kickZ * oz);
+    const bounce = Math.min(B.maxImpulse, (impact + pending) * B.railBounce);
+    this.kickX -= ox * (outward + bounce);
+    this.kickZ -= oz * (outward + bounce);
+  }
+
+  // Clamp after positional separation. Never inject speed from overlap.
+  keepOnRoad(track) {
+    const p = track.projectInto(this.x, this.z, this.proj);
+    this.s = p.s;
+    const limit = railLimit(p, this.yaw);
+    const distance = Math.abs(p.lateral);
+    if (distance <= limit) return;
+    const ox = (this.x - p.cx) / distance, oz = (this.z - p.cz) / distance;
+    this.x = p.cx + ox * limit;
+    this.z = p.cz + oz * limit;
+    this.rebound(ox, oz, Math.max(0, this.kickX * ox + this.kickZ * oz));
   }
 
   // Advances one fixed physics step.
@@ -313,6 +355,14 @@ export class Car {
     if (this.drifting) turn *= P.driftTurnMul;
     const yawRate = -this.steer * turn * blend * dir;
     this.yaw += yawRate * dt;
+    // A square strike can lift us off the wall with the nose still pointing
+    // into it. Finish that alignment briefly while the rebound clears it.
+    if (this.railRecovery > 0) {
+      this.railRecovery = Math.max(0, this.railRecovery - dt);
+      const tangent = Math.atan2(this.proj.tx, this.proj.tz);
+      const target = Math.cos(tangent - this.travel) >= 0 ? tangent : tangent + Math.PI;
+      this.yaw += angleDelta(this.yaw, target) * (1 - Math.exp(-P.wallAlignRate * dt));
+    }
 
     // 5. Travel direction catches up with the heading (grip).
     if (speed > 0) {
@@ -323,16 +373,34 @@ export class Car {
     }
 
     // 6. World velocity and integration.
+    if (this.kickTime > 0) {
+      const share = Math.min(1, dt / this.kickTime);
+      this.kickX = clamp(this.kickX + this.pendingX * share, -B.maxImpulse, B.maxImpulse);
+      this.kickZ = clamp(this.kickZ + this.pendingZ * share, -B.maxImpulse, B.maxImpulse);
+      if (speed >= 0) {
+        speed = clamp(speed + this.pendingSpeed * share, speed * (1 - dt / B.impulseTime),
+          Math.max(speed, cap));
+      }
+      this.pendingX *= 1 - share;
+      this.pendingZ *= 1 - share;
+      this.pendingSpeed *= 1 - share;
+      this.kickTime = Math.max(0, this.kickTime - dt);
+    } else if (this.kickX || this.kickZ) {
+      const decay = Math.exp(-B.impulseDrag * dt);
+      this.kickX *= decay;
+      this.kickZ *= decay;
+      if (Math.abs(this.kickX) + Math.abs(this.kickZ) < 0.01) this.clearImpulse();
+    }
     this.speed = speed;
     let vx = speed * Math.sin(this.travel);
     let vz = speed * Math.cos(this.travel);
-    this.x += vx * dt;
-    this.z += vz * dt;
+    this.x += (vx + this.kickX) * dt;
+    this.z += (vz + this.kickZ) * dt;
 
     // 7. Walls: clamp to the road and slide along the barrier.
     const proj = this.proj;
     track.projectInto(this.x, this.z, proj);
-    const limit = proj.halfWidth - P.halfWidth;
+    const limit = railLimit(proj, this.yaw);
     const wasContact = this.wallContact === 1;
     this.wallContact = 0;
     this.wallImpact = 0;
@@ -358,12 +426,21 @@ export class Car {
       const wX = -ox;
       const wZ = -oz;
       const vOut = -(vx * wX + vz * wZ); // > 0 means moving into the wall
-      const impact = vOut > 0 ? vOut : 0;
+      const impact = Math.max(0, vOut + this.kickX * ox + this.kickZ * oz);
+      this.rebound(ox, oz, !wasContact && impact >= P.wallHitSpeed ? impact : 0);
       if (vOut > 0) {
         // Remove the into-wall component, keep the tangential slide.
         const vn = vx * wX + vz * wZ;
         vx -= wX * vn;
         vz -= wZ * vn;
+      }
+
+      // A nearly square strike needs a tangent even when the slide is zero.
+      if (speed > 0 && Math.hypot(vx, vz) < speed * B.tangentKeep) {
+        this.railRecovery = B.impulseTime;
+        const sign = vx * proj.tx + vz * proj.tz < -1.5 ? -1 : 1;
+        vx = proj.tx * speed * B.tangentKeep * sign;
+        vz = proj.tz * speed * B.tangentKeep * sign;
       }
 
       // A fresh impact scrubs some sliding speed.
@@ -416,14 +493,19 @@ export class Car {
         this.speed = Math.min(0, fwd);
         this.travel = this.yaw;
       }
+      const alignedLimit = railLimit(proj, this.yaw);
+      if (alignedLimit < limit) {
+        this.x = proj.cx + ox * alignedLimit;
+        this.z = proj.cz + oz * alignedLimit;
+      }
       this.wallContact = 1;
       this.wallSide = side;
       speed = this.speed;
       vx = speed * Math.sin(this.travel);
       vz = speed * Math.cos(this.travel);
     }
-    this.vx = vx;
-    this.vz = vz;
+    this.vx = vx + this.kickX;
+    this.vz = vz + this.kickZ;
 
     // 8. Refresh slip and progress for HUD, effects and the next step.
     this.slipAngle = angleDelta(this.travel, this.yaw);

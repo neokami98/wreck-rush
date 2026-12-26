@@ -26,6 +26,8 @@ class Link {
     this.lastSeen = 0;
     this.dc = null;
     this.fastOpen = false;
+    this.route = '';
+    this.ping = 0;
     this.onMessage = null;
     this.onFast = null;
     this.onClose = null;
@@ -57,6 +59,12 @@ class Link {
       this.dc = null;
       return;
     }
+    // Check the negotiated channel itself before allowing any state traffic.
+    if (dc.ordered !== false || dc.maxRetransmits !== 0 || dc.negotiated !== true) {
+      console.warn('Wreck Rush: incompatible fast channel');
+      dc.close();
+      return;
+    }
     this.dc = dc;
     dc.onopen = () => { this.fastOpen = true; };
     dc.onclose = () => { this.fastOpen = false; };
@@ -65,6 +73,23 @@ class Link {
       const msg = parseJson(e && e.data);
       if (msg && this.onFast) this.onFast(msg);
     };
+  }
+
+  async refreshRoute() {
+    const pc = this.conn?.peerConnection;
+    if (!pc || this.closed || !pc.getStats) return;
+    try {
+      const stats = await pc.getStats();
+      let selected, nominated;
+      stats.forEach((s) => {
+        if (s.type === 'transport' && s.selectedCandidatePairId) selected = stats.get(s.selectedCandidatePairId);
+        if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.selected || s.nominated)) nominated = s;
+      });
+      const pair = selected || nominated;
+      const local = stats.get(pair?.localCandidateId)?.candidateType;
+      const remote = stats.get(pair?.remoteCandidateId)?.candidateType;
+      this.route = local === 'relay' || remote === 'relay' ? 'Relay' : local && remote ? 'Direct' : '';
+    } catch { this.route = ''; }
   }
 
   // Reliable, ordered channel (lobby, events).
@@ -130,7 +155,8 @@ export class Net {
       err.code = 'nolib';
       throw err;
     }
-    return id ? new PeerCtor(id, { debug: 0 }) : new PeerCtor({ debug: 0 });
+    const options = { debug: 0, config: CONFIG.multiplayer.ice };
+    return id ? new PeerCtor(id, options) : new PeerCtor(options);
   }
 
   _friendly(err) {

@@ -2,7 +2,7 @@
 //
 // Host star: up to 4 phones; the host decides the lobby, countdown, positions
 // and results, and relays car states. Each phone decides its own car's
-// movement, health and whether it was hit. Guests keep a clock estimate of
+// movement and health. The host deduplicates hits. Guests keep a clock estimate of
 // the host for the synced countdown. Pure logic: the transport is injected
 // (js/net.js on phones, a fake network in the Node simulation test).
 
@@ -12,7 +12,7 @@ import { RemoteTrack, decodeState, encodeState, packFlags, FLAG } from './mp-rul
 function clonePlayer(p) {
   return {
     num: p.num, name: p.name, colour: p.colour, ready: !!p.ready,
-    ping: p.ping | 0, isHost: !!p.isHost, waiting: !!p.waiting,
+    ping: Math.round(p.ping), route: p.link?.route || p.route || '', isHost: !!p.isHost, waiting: !!p.waiting,
   };
 }
 
@@ -20,7 +20,7 @@ export function sanitizeCode(raw) {
   return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-export function sanitizeName(raw, fallback = 'Racer') {
+export function sanitizeName(raw, fallback = '') {
   const s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 10).trim();
   return s || fallback;
 }
@@ -40,21 +40,22 @@ export function generateCode(len, alphabet, rand) {
   return code;
 }
 
-// Small reliable bump report: closing speed + the sender's role in the hit.
-function cleanBumpInfo(msg) {
-  if (!msg || typeof msg !== 'object') return null;
-  const closing = Number(msg.closing);
-  if (!Number.isFinite(closing) || closing <= 0) return null;
-  const role = msg.role === 'rammer' || msg.role === 'victim' || msg.role === 'headon'
-    ? msg.role : '';
-  return { closing: Math.min(closing, 100), role };
+function updatePing(link, sample) {
+  if (!Number.isFinite(sample) || sample < 0) return;
+  link.ping = link.ping ? link.ping + (sample - link.ping) * CONFIG.multiplayer.pingWeight : sample;
+}
+
+function validState(arr, race) {
+  if (!Array.isArray(arr) || arr.length !== 22 || arr[13] !== race.startAt) return false;
+  for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) return false;
+  return true;
 }
 
 export class MpSession {
   constructor(opts = {}) {
     this.role = opts.role === 'guest' ? 'guest' : 'host';
     this.net = opts.net || null;
-    this.now = opts.now || (() => Date.now());
+    this.now = opts.now || (() => performance.now());
     this.cfg = opts.cfg || CONFIG.multiplayer;
     this.version = opts.version || VERSION;
     this.colourCount = opts.colourCount || CONFIG.carColors.length;
@@ -74,6 +75,10 @@ export class MpSession {
     this.place = 0;
     this.clockOffset = 0;      // guest: hostTime ~= localTime + clockOffset
     this._seq = 0;
+    this._remoteNums = [];
+    this._lastRoute = -Infinity;
+    this._outState = {};
+    this._hits = new Map();
     this._finishSent = false;
     this._hostSeen = this.now();
     this._lastPing = 0;
@@ -81,7 +86,6 @@ export class MpSession {
     this._lastStandings = 0;
     this._nextSync = 0;
     this._syncBurst = 3;
-    this._clockRtt = Infinity;
     this._clockAt = -1e9;
     this._joinDeadline = 0;
     this._hostPhase = 'lobby';
@@ -113,7 +117,7 @@ export class MpSession {
 
   _mkPlayer(num, name, colour, isHost) {
     return {
-      num, name, colour, ready: false, ping: 0, isHost: !!isHost, waiting: false,
+      num, name: name || 'Racer ' + (num + 1), colour, ready: false, ping: 0, isHost: !!isHost, waiting: false,
       link: null, lastSeen: this.now(), state: null, track: null,
     };
   }
@@ -225,6 +229,7 @@ export class MpSession {
     }
     const p = this._mkPlayer(num, sanitizeName(msg.name), colour, false);
     p.link = link;
+    link.refreshRoute?.();
     p.waiting = this.phase !== 'lobby';
     p.lastSeen = now;
     p.track = new RemoteTrack();
@@ -233,7 +238,7 @@ export class MpSession {
     this.players.sort((a, b) => a.num - b.num);
 
     link.send({
-      t: 'welcome', num, code: this.code, hostNum: 0, version: this.version,
+      t: 'welcome', th: now, num, code: this.code, hostNum: 0, version: this.version,
       waiting: p.waiting, state: this._lobbyState(),
     });
     if (this.phase === 'lobby') this._broadcastRoster();
@@ -270,9 +275,6 @@ export class MpSession {
       case 'sync':
         link.send({ t: 'syncAck', t0: msg.t0, th: this.now() });
         break;
-      case 'pong':
-        if (msg.ts != null) p.ping = Math.max(0, Math.round(now - msg.ts));
-        break;
       case 'finished':
         if (this.phase === 'race' && this.race) {
           this._recordFinish(p.num, Number(msg.totalTime) || 0, Array.isArray(msg.lapTimes) ? msg.lapTimes : []);
@@ -281,20 +283,9 @@ export class MpSession {
       case 'leave':
         this._removePlayer(p.num, 'left', 'left');
         break;
-      case 'bump': {
-        if (this.phase !== 'race' || !this.race) break;
-        const info = cleanBumpInfo(msg);
-        const target = Number(msg.target);
-        if (!info || !Number.isInteger(target) || target === p.num) break;
-        if (this.race.nums.indexOf(p.num) < 0 || this.race.nums.indexOf(target) < 0) break;
-        if (target === 0) {
-          this._emit('onRemoteBump', { from: p.num, ...info });
-        } else {
-          const q = this._player(target);
-          if (q && q.link) q.link.send({ t: 'bump', from: p.num, ...info });
-        }
+      case 'bump':
+        this._acceptBump(p.num, msg);
         break;
-      }
       default:
         break;
     }
@@ -304,16 +295,27 @@ export class MpSession {
     if (this.closed || link.num == null) return;
     const now = this.now();
     link.lastSeen = now;
-    if ((this.phase !== 'race' && this.phase !== 'countdown') || !this.race || !Array.isArray(msg) || msg.length < 12) return;
     const num = link.num;
     const p = this._player(num);
-    if (!p || this.race.nums.indexOf(num) < 0) return;
-    p.lastSeen = now; // fast car states also keep a guest alive
-    const arr = msg.slice();
-    arr[0] = num;
-    const snap = decodeState(arr);
-    if (p.track.push(snap, now)) p.state = snap;
-    this._relayState(arr, num);
+    if (!p) return;
+    if (msg.t === 'ping') {
+      link.sendFast({ t: 'pong', ts: msg.ts, th: now });
+      return;
+    }
+    if (msg.t === 'pong') {
+      updatePing(link, now - msg.ts);
+      p.ping = link.ping;
+      p.lastSeen = now;
+      return;
+    }
+    if (!this.race || (this.phase !== 'race' && this.phase !== 'countdown')
+        || !validState(msg, this.race) || !this.race.nums.includes(num)) return;
+    msg[0] = num;
+    const snap = decodeState(msg);
+    if (!p.track.push(snap, now)) return;
+    p.lastSeen = now;
+    p.state = snap;
+    this._relayState(msg, num); // immediately, preserving the sender's host time
   }
 
   hostPick(pick = {}) {
@@ -353,6 +355,7 @@ export class MpSession {
       if (p.track) p.track.reset();
       p.state = null;
     }
+    this._hits.clear();
     const msg = { t: 'start', at: startAt, players };
     for (let i = 0; i < active.length; i++) {
       const link = active[i].link;
@@ -405,39 +408,57 @@ export class MpSession {
   }
 
   // Called by the local game loop at stateHz with local car state fields.
-  sendLocalState(st) {
+  sendLocalState(st, localTime = this.now()) {
     if (this.closed || (this.phase !== 'race' && this.phase !== 'countdown')) return;
-    this._seq = (this._seq + 1) | 0;
-    const snap = {
-      x: st.x, z: st.z, yaw: st.yaw, speed: st.speed, steer: st.steer, slip: st.slip,
-      flags: packFlags(st), health: st.health, s: st.s, lapsDone: st.lapsDone,
-    };
-    const arr = encodeState(this.selfNum, this._seq, snap);
+    const snap = Object.assign(this._outState, st);
+    snap.flags = packFlags(st);
+    const arr = encodeState(this.selfNum, ++this._seq, snap,
+      localTime + this.clockOffset, this.race.startAt);
     if (this.role === 'host') {
-      const me = this._player(0);
-      if (me) me.state = snap;
+      this._player(0).state = snap;
       this._relayState(arr, 0);
     } else if (this.link) {
       this.link.sendFast(arr);
     }
   }
 
-  // Reliable report after a damaging local bump so the other phone can take
-  // its own side of the damage even if its view of the contact missed it.
-  sendBump(targetNum, info) {
-    if (this.closed || this.phase !== 'race') return false;
-    const target = Number(targetNum);
-    const clean = cleanBumpInfo(info);
-    if (!clean || !Number.isInteger(target) || target === this.selfNum) return false;
-    if (this.role === 'host') {
-      const q = this._player(target);
-      if (!q || !q.link) return false;
-      q.link.send({ t: 'bump', from: 0, ...clean });
-      return true;
-    }
-    if (!this.link) return false;
-    this.link.send({ t: 'bump', target, ...clean });
-    return true;
+  sendBump(target, info) {
+    if (this.closed || this.phase !== 'race') return;
+    const msg = { ...info, t: 'bump', target, race: this.race.startAt, at: this.now() + this.clockOffset };
+    if (this.role === 'host') this._acceptBump(0, msg);
+    else this.link.send(msg);
+  }
+
+  // First observation wins. The other observation of this contact references
+  // the same previous id and is obsolete even if delayed by retransmission.
+  _acceptBump(from, msg) {
+    const race = this.race, B = this.cfg.bump;
+    const { target, previous, closing, role, nx, nz, at } = msg;
+    if (!race || msg.race !== race.startAt || this.phase !== 'race'
+        || !race.nums.includes(from) || !race.nums.includes(target) || from === target
+        || !Number.isFinite(at) || !Number.isFinite(closing) || closing < B.fxSpeed
+        || !Number.isFinite(nx) || !Number.isFinite(nz) || Math.abs(Math.hypot(nx, nz) - 1) > 0.01
+        || !['rammer', 'victim', 'headon'].includes(role)) return;
+    const key = Math.min(from, target) * this.cfg.maxPlayers + Math.max(from, target);
+    const last = this._hits.get(key);
+    if (previous !== (last?.id || 0)) return;
+    const elapsed = (Math.min(at, this.now()) - race.startAt) / 1000;
+    const damageAt = last?.damageAt ?? -Infinity;
+    const blocked = FLAG.wrecked | FLAG.protected;
+    const damage = msg.vulnerable === true && closing >= B.solidSpeed
+      && elapsed >= B.noDamageSeconds && elapsed - damageAt >= B.pairCooldown
+      && !(this._player(from).state?.flags & blocked) && !(this._player(target).state?.flags & blocked);
+    const id = previous + 1;
+    this._hits.set(key, { id, damageAt: damage ? elapsed : damageAt });
+    const hit = { t: 'hit', race: race.startAt, id, elapsed, damage, closing, num: target, role, nx, nz };
+    const mirror = role === 'rammer' ? 'victim' : role === 'victim' ? 'rammer' : 'headon';
+    this._deliverHit(from, hit);
+    this._deliverHit(target, { ...hit, num: from, role: mirror, nx: -nx, nz: -nz });
+  }
+
+  _deliverHit(owner, hit) {
+    if (owner === 0) this._emit('onRemoteBump', hit);
+    else this._player(owner).link.send(hit);
   }
 
   localFinished(totalTime, lapTimes) {
@@ -649,7 +670,6 @@ export class MpSession {
     this.tracks.clear();
     this._welcomed = false;
     this._finishSent = false;
-    this._clockRtt = Infinity;
     this._clockAt = -1e9;
     this.clockOffset = 0;
     this._hostPhase = 'lobby';
@@ -673,6 +693,7 @@ export class MpSession {
             if (this.phase === 'joining') this._failJoin({ code: 'host-closed' });
             else this._hostLost('Host closed the room.', 'host-left');
           };
+          this._helloAt = this.now();
           link.send({ t: 'hello', version: this.version, name: this.profile.name, colour: this.profile.colour });
         },
         onError: (err) => {
@@ -717,6 +738,12 @@ export class MpSession {
   }
 
   _emitLobby() {
+    // Rows show the measured host link for each opponent.
+    const host = this._player(0);
+    if (host && this.link) {
+      host.ping = this.link.ping || 0;
+      host.route = this.link.route || '';
+    }
     const state = {
       code: this.code,
       phase: this._hostPhase || 'lobby',
@@ -735,6 +762,8 @@ export class MpSession {
   _onWelcome(msg) {
     const now = this.now();
     this._welcomed = true;
+    this.link.refreshRoute?.();
+    this._observeClock(this._helloAt, msg.th, now);
     this.selfNum = msg.num;
     if (msg.code) this.code = msg.code;
     this.hostNum = msg.hostNum != null ? msg.hostNum : 0;
@@ -803,6 +832,25 @@ export class MpSession {
     if (this.link) this.link.send({ t: 'sync', t0: now });
   }
 
+  // Each exchange bounds the offset between send and receive. Intersect
+  // bounds across samples so independent uplink/downlink spikes cancel.
+  _observeClock(sent, host, now) {
+    if (!Number.isFinite(host) || !Number.isFinite(sent) || sent > now) return;
+    const lo = host - now, hi = host - sent;
+    if (now - this._clockAt > 12000 || lo > this._clockHi || hi < this._clockLo) {
+      this._clockLo = lo;
+      this._clockHi = hi;
+      this._clockAt = now;
+    } else {
+      this._clockLo = Math.max(this._clockLo, lo);
+      this._clockHi = Math.min(this._clockHi, hi);
+    }
+    const offset = (this._clockLo + this._clockHi) / 2;
+    if (this.phase === 'lobby' || this.phase === 'joining') this.clockOffset = offset;
+    else this.clockOffset += Math.max(-this.cfg.clockSlewMs,
+      Math.min(this.cfg.clockSlewMs, (offset - this.clockOffset) * 0.25));
+  }
+
   _onGuestMessage(msg) {
     if (this.closed || !msg || typeof msg !== 'object') return;
     const now = this.now();
@@ -833,7 +881,7 @@ export class MpSession {
         this.race = {
           nums: players.map((p) => p.num),
           players,
-          atHost: msg.at,
+          startAt: msg.at,
           atLocal: msg.at - this.clockOffset,
           finishers: [],
           over: false,
@@ -891,31 +939,16 @@ export class MpSession {
         });
         break;
       }
-      case 'ping':
-        if (this.link) this.link.send({ t: 'pong', ts: msg.ts });
+      case 'syncAck':
+        this._observeClock(msg.t0, msg.th, now);
         break;
-      case 'syncAck': {
-        const rtt = Math.max(0, now - msg.t0);
-        const fresh = now - this._clockAt > 12000;
-        if (rtt <= this._clockRtt || fresh) {
-          this.clockOffset = msg.th + rtt / 2 - now;
-          this._clockRtt = rtt;
-          this._clockAt = now;
-        }
-        break;
-      }
       case 'closed':
         this._hostLost(msg.message || 'Host left the room.', msg.reason || 'host-left');
         break;
-      case 'bump': {
-        if (this.phase !== 'race' || !this.race) break;
-        const info = cleanBumpInfo(msg);
-        const from = Number(msg.from);
-        if (!info || !Number.isInteger(from) || from === this.selfNum) break;
-        if (this.race.nums.indexOf(from) < 0) break;
-        this._emit('onRemoteBump', { from, ...info });
+      case 'hit':
+        if (this.phase === 'race' && this.race && msg.race === this.race.startAt
+            && this.race.nums.includes(msg.num)) this._emit('onRemoteBump', msg);
         break;
-      }
       default:
         break;
     }
@@ -926,7 +959,16 @@ export class MpSession {
     const now = this.now();
     this._hostSeen = now;
     if (this.link) this.link.lastSeen = now;
-    if (!Array.isArray(arr) || arr.length < 12) return;
+    if (arr.t === 'ping' && this.link) {
+      this.link.sendFast({ t: 'pong', ts: arr.ts });
+      return;
+    }
+    if (arr.t === 'pong' && this.link) {
+      updatePing(this.link, now - arr.ts);
+      this._observeClock(arr.ts, arr.th, now);
+      return;
+    }
+    if (!this.race || !validState(arr, this.race)) return;
     if (this.phase !== 'race' && this.phase !== 'countdown') return;
     const num = arr[0];
     if (num === this.selfNum) return;
@@ -936,12 +978,18 @@ export class MpSession {
       tr = new RemoteTrack();
       this.tracks.set(num, tr);
     }
-    tr.push(decodeState(arr), now);
+    tr.push(decodeState(arr), now + this.clockOffset);
   }
 
   update() {
     if (this.closed) return;
     const now = this.now();
+    this.frameTime = now;
+    if (now - this._lastRoute >= this.cfg.routeMs) {
+      this._lastRoute = now;
+      if (this.link) this.link.refreshRoute?.();
+      for (const p of this.players) p.link?.refreshRoute?.();
+    }
     if (this.role === 'host') this._hostUpdate(now);
     else this._guestUpdate(now);
   }
@@ -964,7 +1012,7 @@ export class MpSession {
       this._lastPing = now;
       for (let i = 0; i < this.players.length; i++) {
         const link = this.players[i].link;
-        if (link) link.send({ t: 'ping', ts: now });
+        if (link) link.sendFast({ t: 'ping', ts: now });
       }
       if (this.phase !== 'lobby') this._sendLobbyToWaiting();
     }
@@ -985,6 +1033,10 @@ export class MpSession {
       return;
     }
     if (!this._welcomed) return;
+    if (now - this._lastPing >= this.cfg.pingMs) {
+      this._lastPing = now;
+      this.link.sendFast({ t: 'ping', ts: now });
+    }
     if (now - this._hostSeen > this.cfg.silentMs) {
       this._hostLost('Host connection lost.', 'host-silent');
       return;
@@ -1006,7 +1058,8 @@ export class MpSession {
   // ------------------------------------------------------------- sampling
 
   remoteNums() {
-    const out = [];
+    const out = this._remoteNums;
+    out.length = 0;
     if (!this.race) return out;
     for (let i = 0; i < this.race.nums.length; i++) {
       const n = this.race.nums[i];
@@ -1015,19 +1068,28 @@ export class MpSession {
     return out;
   }
 
-  // Render pose (forCollision false): ~100 ms interpolation behind receive time.
-  // Collision pose (forCollision true): predicted up to maxExtrapolation ahead.
-  sampleRemote(num, nowMs, out, forCollision) {
-    let tr = this.tracks.get(num);
-    if (!tr) {
+  sampleRemote(num, nowMs, out, forCollision = false) {
+    const tr = this.tracks.get(num) || this._player(num)?.track;
+    if (!tr || !tr.last) return false;
+    const now = nowMs + this.clockOffset;
+    if (forCollision && now - tr.last.t > this.cfg.maxExtrapolation * 1000) return false;
+    return tr.sample(now, this.track, out);
+  }
+
+  // Called only when the optional HUD is visible, at statsMs intervals.
+  netStats() {
+    let worst = this.link, jitter = 0, correction = 0;
+    for (const num of this.remoteNums()) {
       const p = this._player(num);
-      if (p) tr = p.track;
+      if (p?.link && (!worst || p.link.ping > worst.ping)) worst = p.link;
+      const tr = this.tracks.get(num) || p?.track;
+      if (!tr) continue;
+      jitter = Math.max(jitter, tr.jitter);
+      correction = Math.max(correction, tr.correction);
     }
-    if (!tr) return false;
-    // Collision pose (forCollision true): predicted ahead of the last snapshot
-    // to cover the interpolation-free step and the link latency.
-    const delay = forCollision ? -this.cfg.collisionLead * 1000 : this.cfg.interpDelay * 1000;
-    return tr.sample(nowMs, delay, this.cfg.maxExtrapolation * 1000, this.track, out);
+    const ping = worst?.ping ? Math.round(worst.ping) + ' ms' : '—';
+    return 'Ping ' + ping + ' ' + (worst?.route || '') + '\nJitter ' + Math.round(jitter)
+      + ' ms · Correction ' + correction.toFixed(2) + ' m';
   }
 
   info(num) {

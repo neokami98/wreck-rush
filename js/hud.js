@@ -65,6 +65,8 @@ export class Hud {
     this.elHealthLabel = $('health-label');
     this.elHealthFill = $('health-fill');
     this.elMpNote = $('mp-note');
+    this.elNetStats = $('net-stats');
+    this.elNetToggle = $('net-toggle');
     this.elCountdown = $('countdown');
     this.elMenuMsg = $('menu-msg');
     this.elNick = $('nickname-input');
@@ -147,6 +149,7 @@ export class Hud {
     tap(document.getElementById('menu-settings-btn'), () => this.cb.onOpenSettings && this.cb.onOpenSettings());
     tap(document.getElementById('pause-settings-btn'), () => this.cb.onOpenSettings && this.cb.onOpenSettings());
     tap(document.getElementById('settings-close-btn'), () => this.cb.onCloseSettings && this.cb.onCloseSettings());
+    tap(this.elNetToggle, () => this.cb.onNetStats());
     const wireSlider = (el, labelEl, cb) => {
       if (!el) return;
       el.addEventListener('input', () => {
@@ -392,6 +395,7 @@ export class Hud {
   }
 
   showRace() {
+    this.elNetStats.textContent = '';
     this.elStart.classList.add('hidden');
     this.elFinish.classList.add('hidden');
     this.elHud.classList.remove('hidden');
@@ -533,7 +537,7 @@ export class Hud {
     let key = state.phase + '|' + waiting + '|' + maxPlayers + '|' + selfNum;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      key += '|' + p.num + ',' + p.name + ',' + p.colour + ',' + (p.ready ? 1 : 0) + ',' + p.ping + ',' + (p.waiting ? 1 : 0) + ',' + (p.isHost ? 1 : 0);
+      key += '|' + p.num + ',' + p.name + ',' + p.colour + ',' + (p.ready ? 1 : 0) + ',' + p.ping + ',' + p.route + ',' + (p.waiting ? 1 : 0) + ',' + (p.isHost ? 1 : 0);
     }
     if (key !== this._lobbyKey) {
       this._lobbyKey = key;
@@ -570,7 +574,7 @@ export class Hud {
           li.appendChild(tag);
           const ping = document.createElement('span');
           ping.className = 'lobby-ping';
-          ping.textContent = p.num === selfNum ? '' : (p.ping > 0 ? p.ping + ' ms' : '—');
+          ping.textContent = p.num === selfNum ? '' : (p.ping > 0 ? p.ping + ' ms' : '—') + (p.route ? ' ' + p.route : '');
           li.appendChild(ping);
           list.appendChild(li);
         }
@@ -776,6 +780,13 @@ export class Hud {
     if (this.elSfxVol) this.elSfxVol.value = String(Math.round(s * 100));
     this._setVolumeLabel(this.elMusicVolVal, m);
     this._setVolumeLabel(this.elSfxVolVal, s);
+  }
+
+  setNetStats(enabled) {
+    this.elNetToggle.classList.toggle('selected', enabled);
+    this.elNetToggle.setAttribute('aria-pressed', String(enabled));
+    this.elNetToggle.textContent = enabled ? 'ON' : 'OFF';
+    if (!enabled) this.elNetStats.textContent = '';
   }
 
   setGraphics(q) {

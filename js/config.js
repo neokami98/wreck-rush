@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 
 export const CONFIG = {
   physics: {
@@ -122,17 +122,34 @@ export const CONFIG = {
     codeLength: 4,
     codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no 0/O/1/I/L
     peerPrefix: 'wreckrush-neon-', // app prefix on the PeerJS id: prefix + code
-    joinTimeoutMs: 10000,      // no connection within 10 s -> clear message
+    // PeerJS 1.5.5 defaults, shared by host and guest.
+    ice: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        {
+          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+          username: 'peerjs', credential: 'peerjsp',
+        },
+        // Future TURN server entry goes here.
+      ],
+      sdpSemantics: 'unified-plan',
+    },
+    joinTimeoutMs: 20000,
     silentMs: 10000,           // player silent for 10 s -> removed
-    pingMs: 900,               // ping + clock sync interval
+    pingMs: 900,               // fast channel round-trip probes
+    pingWeight: 0.2,
+    clockSlewMs: 3,            // max in-race offset adjustment per sync
     rosterMs: 1000,            // roster / ping refresh
     countdown: 3,              // synced 3-2-1
     countdownLeadMs: 350,      // delivery margin before the "3" appears
     stateHz: 25,               // car states per second (20-30) on the fast channel
     progressHz: 8,             // race progress packets per second
-    interpDelay: 0.1,          // ~100 ms remote car interpolation buffer
-    collisionLead: 0.04,       // extra forward prediction for contact checks (link latency)
-    maxExtrapolation: 0.15,    // short prediction when packets are late
+    maxExtrapolation: 0.52,    // seconds, includes both guest-to-host legs
+    minExtrapolation: 0.18,
+    correctionMs: 55,          // exponential correction time, increased with jitter
+    snapDistance: 12,          // metres
+    statsMs: 500,
+    routeMs: 5000,
     finishGrace: 30,           // seconds after the winner before the race ends
     standingsMs: 220,          // host position broadcast interval
     grid: {
@@ -141,14 +158,23 @@ export const CONFIG = {
       rowSpacing: 5.6,         // rear row sits this far further back (m)
       side: 2.8,               // lateral offset from the centreline (m)
     },
-    // Car-to-car contact. Two collision circles per car, gentle pushes.
+    // Car-to-car contact. Two collision circles per car.
     bump: {
       radius: 1.02,            // collision circle radius (m)
       circleOffset: 0.95,      // front / rear circle offset along heading (m)
       pushShare: 0.5,          // share of overlap pushed out per step
       maxPushPerStep: 0.2,     // position fix cap per 60 Hz step (no teleporting)
-      impulseShare: 0.36,      // share of closing speed bounced back per car
-      maxImpulse: 5.5,         // m/s cap on one bump impulse
+      impulseShare: 0.78,      // closing speed converted to knockback
+      maxImpulse: 18,          // m/s
+      impulseTime: 0.15,       // seconds
+      impulseDrag: 3.6,        // lateral recovery per second after impact
+      glance: 0.42,            // sideways component of a rear-end ram
+      releaseGap: 0.45,        // separation beyond contact before rearming
+      railBounce: 0.38,
+      bodyHalfLength: 2.06,
+      bodyHalfWidth: 1.04,
+      railMargin: 0.14,        // curvature clearance
+      tangentKeep: 0.35,       // minimum slide before scrub on a square strike
       solidSpeed: 5,           // closing speed (m/s) for a solid hit
       hardSpeed: 12,           // closing speed (m/s) for a hard high-speed ram
       rammerMargin: 0.6,       // m/s; closer than this = head-on (both rammers)
@@ -158,10 +184,9 @@ export const CONFIG = {
       victimHardDamage: 10,    // hard ram: car that was hit
       rammerHardDamage: 5,     // hard ram: rammer
       pairCooldown: 1.0,       // same pair can damage at most once per second
-      reconcileSeconds: 0.35,  // window to top up a hit if the other phone saw it harder
       noDamageSeconds: 3.0,    // no damage in the first 3 s of the race
       fxSpeed: 2.2,            // closing speed that makes sparks / impact sound
-      fxCooldown: 0.3,         // min seconds between contact fx for one pair
+      fxCooldown: 0.3,         // ignore a delayed echo after a predicted separation
     },
     health: {
       max: 100,
@@ -266,6 +291,7 @@ export const CONFIG = {
     legacyMusicKey: 'wr_music_on_v1', // v0.3 on/off toggles, read once to migrate
     legacySoundKey: 'wr_sound_on_v1',
     hintSeenKey: 'wr_hint_seen_v1',
+    netStatsKey: 'wr_net_stats_v1',
     nicknameKey: 'wr_nickname_v1',
   },
 };

@@ -1,7 +1,5 @@
-// Wreck Rush — online multiplayer shared rules (v0.5): compact car state
-// packets, remote car interpolation/prediction and gentle car-to-car contact
-// with damage. Pure logic (no DOM, rendering, WebRTC or timers).
-
+// Wreck Rush — shared packet, prediction and contact rules. No DOM or timers.
+import { Car, railLimit } from '../car.js';
 import { CONFIG } from '../config.js';
 
 export const FLAG = {
@@ -39,7 +37,7 @@ export function packFlags(st) {
 }
 
 // Compact array for the fast (unordered, no-retransmit) channel.
-export function encodeState(num, seq, st) {
+export function encodeState(num, seq, st, time, raceId) {
   return [
     num, seq,
     Math.round(st.x * 100) / 100,
@@ -51,320 +49,300 @@ export function encodeState(num, seq, st) {
     st.flags | 0,
     Math.round(st.health),
     Math.round(st.s * 10) / 10,
-    st.lapsDone | 0,
+    st.lapsDone | 0, time, raceId,
+    Math.round((st.boostTime || 0) * 1000),
+    Math.round((st.kickX || 0) * 100), Math.round((st.kickZ || 0) * 100),
+    Math.round((st.pendingX || 0) * 100), Math.round((st.pendingZ || 0) * 100),
+    Math.round((st.pendingSpeed || 0) * 100), Math.round((st.kickTime || 0) * 1000),
+    Math.round((st.railRecovery || 0) * 1000),
   ];
 }
 
 export function decodeState(a) {
   return {
     num: a[0], seq: a[1], x: a[2], z: a[3], yaw: a[4], speed: a[5], steer: a[6],
-    slip: a[7], flags: a[8], health: a[9], s: a[10], lapsDone: a[11],
+    slip: a[7], flags: a[8], health: a[9], s: a[10], lapsDone: a[11], t: a[12],
+    boostTime: a[14] / 1000, kickX: a[15] / 100, kickZ: a[16] / 100,
+    pendingX: a[17] / 100, pendingZ: a[18] / 100, pendingSpeed: a[19] / 100,
+    kickTime: a[20] / 1000, railRecovery: a[21] / 1000,
   };
 }
 
-// Remote car snapshot buffer: ~100 ms interpolation for rendering, a short
-// forward prediction for collisions when packets are late.
+// Predict once per remote, shared by contact checks and rendering. On packet
+// arrival rewind only this private car. Decay the difference in world space
+// so a steady-speed car doesn't acquire an extra smoothing delay.
 export class RemoteTrack {
   constructor() {
-    this.snaps = [];
-    this.max = 16;
-    this.lastSeq = -1;
-    this._proj = {
-      s: 0, cx: 0, cz: 0, tx: 0, tz: 0, nx: 0, nz: 0, lateral: 0,
-      index: 0, u: 0, segTx: 0, segTz: 0, dist2: 0, halfWidth: 0, shortcut: false,
-    };
+    this.car = new Car();
+    this.input = {};
+    this.proj = {};
+    this.reset();
   }
 
   reset() {
-    this.snaps.length = 0;
+    this.last = this.base = null;
     this.lastSeq = -1;
+    this.jitter = this.correction = this.age = 0;
+    this.dx = this.dz = this.dyaw = 0;
+    this.time = this.sampleAt = -Infinity;
   }
 
-  // Returns false for a stale packet (sequence number not newer).
-  push(snap, recvTime) {
-    if (snap.seq != null) {
-      if (snap.seq <= this.lastSeq) return false;
-      this.lastSeq = snap.seq;
-    }
-    snap.t = recvTime;
-    this.snaps.push(snap);
-    if (this.snaps.length > this.max) this.snaps.shift();
+  push(snap, now) {
+    if (!Number.isSafeInteger(snap.seq) || snap.seq <= this.lastSeq || !Number.isFinite(snap.t)
+        || (this.last && snap.t < this.last.t)) return false;
+    const age = Math.max(0, now - snap.t);
+    if (this.last) {
+      this.jitter += (Math.abs(age - this.previousAge) - this.jitter) / 8;
+      this.age += (age - this.age) / 8;
+    } else this.age = age;
+    this.previousAge = age;
+    this.last = snap;
+    this.lastSeq = snap.seq;
     return true;
   }
 
-  // delayMs = 100 for rendering; 0 for collisions (predicts up to maxExtrapMs).
-  sample(nowMs, delayMs, maxExtrapMs, track, out) {
-    const snaps = this.snaps;
-    const n = snaps.length;
-    if (!n) return false;
-    const ts = nowMs - delayMs;
-    const last = snaps[n - 1];
-    let x, z, yaw, speed, steer, slip, flags, health, s, lapsDone;
+  _load(st, track) {
+    const c = this.car;
+    c.x = st.x;
+    c.z = st.z;
+    c.yaw = st.yaw;
+    c.travel = st.yaw - st.slip;
+    c.speed = st.speed;
+    c.steer = this.input.steer = st.steer;
+    c.drifting = !!(st.flags & FLAG.drifting);
+    c.driftTime = 0;
+    c.boostTime = st.boostTime;
+    c.wallContact = st.flags & FLAG.wall ? 1 : 0;
+    c.reverseHeld = st.speed < 0;
+    c.stillTime = 0;
+    c.kickX = st.kickX;
+    c.kickZ = st.kickZ;
+    c.pendingX = st.pendingX;
+    c.pendingZ = st.pendingZ;
+    c.pendingSpeed = st.pendingSpeed;
+    c.kickTime = st.kickTime;
+    c.railRecovery = st.railRecovery;
+    if (c.railRecovery && track) track.projectInto(c.x, c.z, c.proj);
+    this.input.brake = !!(st.flags & FLAG.braking) || c.drifting || c.reverseHeld;
+    this.input.coast = !!(st.flags & FLAG.finished);
+    this.base = st;
+    this.time = st.t;
+  }
 
-    if (ts >= last.t) {
-      const ahead = clamp((ts - last.t) / 1000, 0, maxExtrapMs / 1000);
-      const travel = last.yaw - last.slip;
-      x = last.x + Math.sin(travel) * last.speed * ahead;
-      z = last.z + Math.cos(travel) * last.speed * ahead;
-      if (ahead > 0 && track) {
-        // Keep the prediction on the road instead of cutting through a wall.
-        const proj = track.projectInto(x, z, this._proj);
-        const limit = proj.halfWidth - CONFIG.car.halfWidth;
-        if (Math.abs(proj.lateral) > limit) {
-          let ox = x - proj.cx;
-          let oz = z - proj.cz;
-          let ol = Math.hypot(ox, oz);
-          if (ol < 1e-6) {
-            ox = proj.nx * (proj.lateral > 0 ? 1 : -1);
-            oz = proj.nz * (proj.lateral > 0 ? 1 : -1);
-            ol = 1;
-          }
-          x = proj.cx + (ox / ol) * limit;
-          z = proj.cz + (oz / ol) * limit;
-        }
-      }
-      yaw = last.yaw; speed = last.speed; steer = last.steer; slip = last.slip;
-      flags = last.flags; health = last.health; s = last.s; lapsDone = last.lapsDone;
-    } else if (ts <= snaps[0].t) {
-      const a = snaps[0];
-      x = a.x; z = a.z; yaw = a.yaw; speed = a.speed; steer = a.steer; slip = a.slip;
-      flags = a.flags; health = a.health; s = a.s; lapsDone = a.lapsDone;
-    } else {
-      let a = snaps[0];
-      let b = snaps[0];
-      for (let i = n - 1; i > 0; i--) {
-        if (snaps[i - 1].t <= ts) {
-          a = snaps[i - 1];
-          b = snaps[i];
-          break;
-        }
-      }
-      const span = b.t - a.t;
-      const u = span > 0.0001 ? (ts - a.t) / span : 1;
-      x = a.x + (b.x - a.x) * u;
-      z = a.z + (b.z - a.z) * u;
-      yaw = a.yaw + angleDelta(a.yaw, b.yaw) * u;
-      speed = a.speed + (b.speed - a.speed) * u;
-      steer = b.steer; slip = b.slip; flags = b.flags; health = b.health;
-      s = b.s; lapsDone = b.lapsDone;
+  _advance(now, track) {
+    const cfg = CONFIG.multiplayer;
+    const horizon = clamp((this.age + 3 * this.jitter) / 1000 + 2 / cfg.stateHz,
+      cfg.minExtrapolation, cfg.maxExtrapolation);
+    const st = this.base, c = this.car;
+    const end = Math.min(now, st.t + horizon * 1000);
+    if (end <= this.time || (st.flags & FLAG.wrecked) || (!st.speed && !(st.flags & FLAG.started))) return;
+    let left = (end - this.time) / 1000;
+    this.time = end;
+    if (!track) {
+      c.x += left * c.speed * Math.sin(c.travel);
+      c.z += left * c.speed * Math.cos(c.travel);
+      return;
     }
+    while (left > 0.000001) {
+      const dt = Math.min(left, CONFIG.physics.step);
+      c.step(dt, this.input, track);
+      left -= dt;
+    }
+  }
 
-    out.x = x;
-    out.z = z;
-    out.yaw = yaw;
-    out.speed = speed;
-    out.speedKmh = Math.abs(speed) * 3.6;
-    out.steer = steer;
-    out.slipAngle = slip;
-    out.slip = Math.abs(speed * Math.sin(slip));
-    out.drifting = (flags & FLAG.drifting) !== 0;
+  sample(now, track, out) {
+    const st = this.last;
+    if (!st) return false;
+    const cfg = CONFIG.multiplayer, c = this.car;
+    const cached = this.sampleAt === now && st === this.base;
+    const dt = Math.max(0, now - this.sampleAt);
+    const decay = Math.exp(-dt / (cfg.correctionMs + Math.min(this.jitter, cfg.correctionMs)));
+    this.dx *= decay;
+    this.dz *= decay;
+    this.dyaw *= decay;
+    this.sampleAt = now;
+    if (this.base) this._advance(now, track);
+    if (st !== this.base) {
+      const prev = this.base;
+      const x = c.x + this.dx, z = c.z + this.dz, yaw = c.yaw + this.dyaw;
+      this._load(st, track);
+      this._advance(now, track);
+      const error = prev ? Math.hypot(x - c.x, z - c.z) : 0;
+      this.correction += (error - this.correction) / 8;
+      const snap = !prev || error > cfg.snapDistance || ((prev.flags ^ st.flags) & FLAG.wrecked);
+      this.dx = snap ? 0 : x - c.x;
+      this.dz = snap ? 0 : z - c.z;
+      this.dyaw = snap ? 0 : angleDelta(c.yaw, yaw);
+    }
+    out.x = c.x + this.dx;
+    out.z = c.z + this.dz;
+    out.yaw = c.yaw + this.dyaw;
+    // A blended pose can cross a curved rail even when both endpoints fit.
+    if (cached) {
+      out.x = this.cachedX;
+      out.z = this.cachedZ;
+    } else if (track) {
+      const p = track.projectInto(out.x, out.z, this.proj);
+      const limit = railLimit(p, out.yaw), d = Math.abs(p.lateral);
+      if (d > limit) {
+        out.x = p.cx + (out.x - p.cx) * limit / d;
+        out.z = p.cz + (out.z - p.cz) * limit / d;
+      }
+    }
+    this.cachedX = out.x;
+    this.cachedZ = out.z;
+    const flags = st.flags;
+    out.speed = c.speed;
+    out.speedKmh = Math.abs(c.speed) * 3.6;
+    out.steer = c.steer;
+    out.slipAngle = angleDelta(c.travel, c.yaw);
+    out.slip = Math.abs(c.speed * Math.sin(out.slipAngle));
+    out.kickX = c.kickX;
+    out.kickZ = c.kickZ;
+    out.drifting = !!(flags & FLAG.drifting);
     out.driftTime = out.drifting ? 0.2 : 0;
-    out.boosting = (flags & FLAG.boosting) !== 0;
-    out.boostTime = out.boosting ? 0.2 : 0;
-    out.braking = (flags & FLAG.braking) !== 0;
-    out.wallContact = (flags & FLAG.wall) ? 1 : 0;
+    out.boosting = !!(flags & FLAG.boosting);
+    out.boostTime = c.boostTime;
+    out.braking = !!(flags & FLAG.braking);
+    out.wallContact = c.wallContact;
     out.wallSide = 0;
     out.longAccel = 0;
-    out.health = health;
-    out.wrecked = (flags & FLAG.wrecked) !== 0;
-    out.protected = (flags & FLAG.protected) !== 0;
-    out.finished = (flags & FLAG.finished) !== 0;
-    out.started = (flags & FLAG.started) !== 0;
-    out.s = s;
-    out.lapsDone = lapsDone;
+    out.health = st.health;
+    out.wrecked = !!(flags & FLAG.wrecked);
+    out.protected = !!(flags & FLAG.protected);
+    out.finished = !!(flags & FLAG.finished);
+    out.started = !!(flags & FLAG.started);
+    out.s = st.s;
+    out.lapsDone = st.lapsDone;
     return true;
   }
 }
 
-// Car-to-car contact for the local (authoritative) car against remote cars.
-// Two collision circles per car, gentle capped pushes, soft bounce, damage only
-// for solid/hard closing hits, once per pair per second, none in the first 3 s
-// or while protected. A rammer is whoever closes faster.
+// Predict the shove and effects immediately. Only the host's numbered
+// confirmation can debit health. Reports carry the previous confirmed id.
 export class ContactResolver {
-  constructor(cfg = CONFIG.multiplayer, carCfg = CONFIG.car) {
-    this.cfg = cfg;
+  constructor(cfg = CONFIG.multiplayer) {
     this.B = cfg.bump;
     this.H = cfg.health;
-    this.P = carCfg;
-    this.raceTime = 0;
-    this.damageAt = new Map();
-    this.fxAt = new Map();
+    this.pairs = Array.from({ length: cfg.maxPlayers }, () => ({}));
     this.events = [];
+    this.reset();
   }
 
-  reset() {
+  reset(selfNum = 0) {
+    this.selfNum = selfNum;
     this.raceTime = 0;
-    this.damageAt.clear();
-    this.fxAt.clear();
+    for (const p of this.pairs) {
+      p.id = 0;
+      p.locked = p.predicted = false;
+      p.damageAt = p.fxAt = -Infinity;
+    }
     this.events.length = 0;
   }
 
   resolve(car, track, remotes) {
     const events = this.events;
     events.length = 0;
-    if (car.wrecked || !remotes || !remotes.length) return events;
+    if (car.wrecked) return events;
+    const B = this.B, off = B.circleOffset;
+    const minD = B.radius * 2, release = minD + B.releaseGap;
+    const reach = release + off * 2;
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+    const vx = Math.sin(car.travel) * car.speed + car.kickX;
+    const vz = Math.cos(car.travel) * car.speed + car.kickZ;
 
-    const B = this.B;
-    const P = this.P;
-    const minD = B.radius * 2;
-    const minD2 = minD * minD;
-    const reach = minD + B.circleOffset * 2 + 0.5;
-    const off = B.circleOffset;
-    const limitSpeed = P.topSpeed + P.driftBoostSpeed;
-    const fA = Math.sin(car.yaw), fzA = Math.cos(car.yaw);
-    const travelA = car.travel;
-    const sinA = Math.sin(travelA), cosA = Math.cos(travelA);
-    const vAx = sinA * car.speed, vAz = cosA * car.speed;
-
-    for (let r = 0; r < remotes.length; r++) {
-      const rem = remotes[r];
-      if (!rem || rem.wrecked) continue;
-      const dxc = car.x - rem.x, dzc = car.z - rem.z;
-      if (dxc * dxc + dzc * dzc > reach * reach) continue;
-
-      const fB = Math.sin(rem.yaw), fzB = Math.cos(rem.yaw);
-      // Circle pairs detect contact depth and the contact point (two circles
-      // per car, front and rear). The push/bounce direction, though, comes
-      // from the car-to-car axis: circle-pair normals point sideways or flip
-      // when two circles nearly coincide (the first frame of most hits).
-      let best = 0, ax = 0, az = 0, bx = 0, bz = 0;
-      for (let i = 0; i < 2; i++) {
-        const oa = i === 0 ? off : -off;
-        const cax = car.x + fA * oa, caz = car.z + fzA * oa;
-        for (let j = 0; j < 2; j++) {
-          const ob = j === 0 ? off : -off;
-          const cbx = rem.x + fB * ob, cbz = rem.z + fzB * ob;
-          const dx = cax - cbx, dz = caz - cbz;
-          const d2 = dx * dx + dz * dz;
-          if (d2 >= minD2) continue;
-          const overlap = minD - Math.sqrt(d2);
-          if (overlap > best) {
-            best = overlap; ax = cax; az = caz; bx = cbx; bz = cbz;
+    for (let i = 0; i < remotes.length; i++) {
+      const rem = remotes[i], pair = this.pairs[rem.num];
+      const dx = car.x - rem.x, dz = car.z - rem.z;
+      if (rem.wrecked || dx * dx + dz * dz > reach * reach) {
+        pair.locked = false;
+        continue;
+      }
+      const rx = Math.sin(rem.yaw), rz = Math.cos(rem.yaw);
+      let nearest = Infinity, x = 0, z = 0;
+      for (let j = -1; j <= 1; j += 2) {
+        const ax = car.x + fx * off * j, az = car.z + fz * off * j;
+        for (let k = -1; k <= 1; k += 2) {
+          const bx = rem.x + rx * off * k, bz = rem.z + rz * off * k;
+          const d2 = (ax - bx) ** 2 + (az - bz) ** 2;
+          if (d2 < nearest) {
+            nearest = d2;
+            x = (ax + bx) / 2;
+            z = (az + bz) / 2;
           }
         }
       }
-      if (best <= 0) continue;
+      if (nearest > release * release) pair.locked = false;
+      if (nearest >= minD * minD) continue;
 
-      // n points from the remote car toward our car: our push direction.
-      const centreD = Math.hypot(dxc, dzc);
-      const nx = centreD > 0.05 ? dxc / centreD : fA;
-      const nz = centreD > 0.05 ? dzc / centreD : fzA;
-      const travelB = rem.yaw - (rem.slipAngle || 0);
-      const vBx = Math.sin(travelB) * rem.speed, vBz = Math.cos(travelB) * rem.speed;
-      const aInto = -(vAx * nx + vAz * nz); // our speed toward them
-      const bInto = vBx * nx + vBz * nz;    // their speed toward us
-      const closing = aInto + bInto;
-
-      // Gentle capped positional fix (never teleports).
-      const push = Math.min(best * B.pushShare, B.maxPushPerStep);
-      car.x += nx * push;
-      car.z += nz * push;
+      const side = this.selfNum < rem.num ? 1 : -1;
+      const distance = Math.hypot(dx, dz);
+      const nx = distance > 0.05 ? dx / distance : fz * side;
+      const nz = distance > 0.05 ? dz / distance : -fx * side;
+      // Prefer sideways separation when rubbing doors. A trapped car
+      // slides along the rail instead of being pressed through it.
+      const push = Math.min((minD - Math.sqrt(nearest)) * B.pushShare, B.maxPushPerStep);
+      let px = nx, pz = nz;
+      if (Math.abs(nx * fx + nz * fz) < 0.6) {
+        const sign = Math.sign(nx * fz - nz * fx) || side;
+        px = fz * sign;
+        pz = -fx * sign;
+      }
+      const p = car.proj;
+      if (Math.abs(p.lateral) + push >= railLimit(p, car.yaw)
+          && (px * p.nx + pz * p.nz) * p.lateral > 0) {
+        px = p.tx;
+        pz = p.tz;
+      }
+      car.x += px * push;
+      car.z += pz * push;
       car.keepOnRoad(track);
+      if (pair.locked || pair.predicted) continue;
 
-      // Soft bounce: bleed part of the closing speed back along the normal.
-      if (closing > 0) {
-        const dv = Math.min(closing * B.impulseShare, B.maxImpulse);
-        const ds = (nx * Math.sin(travelA) + nz * Math.cos(travelA)) * dv;
-        let ns = car.speed + ds;
-        if (ns > limitSpeed) ns = limitSpeed;
-        if (ns < -P.reverseMaxSpeed) ns = -P.reverseMaxSpeed;
-        car.speed = ns;
-      }
-
-      // Who rammed? Whoever closed faster; within the margin it is a head-on.
-      const margin = Math.max(B.rammerMargin, B.rammerMarginShare * Math.max(0, closing));
-      let rammer = 0;
-      if (aInto > bInto + margin) rammer = 1;
-      else if (bInto > aInto + margin) rammer = -1;
-
-      let dmg = 0;
-      if (closing >= B.solidSpeed && this.raceTime >= B.noDamageSeconds
-          && car.protectTimer <= 0 && !rem.protected) {
-        const lastHit = this.damageAt.get(rem.num);
-        const lastDmg = lastHit ? lastHit.t : -1e9;
-        if (this.raceTime - lastDmg >= B.pairCooldown) {
-          const hard = closing >= B.hardSpeed;
-          const wanted = rammer === 1
-            ? (hard ? B.rammerHardDamage : B.rammerSolidDamage)
-            : (hard ? B.victimHardDamage : B.victimSolidDamage);
-          if (wanted > 0) {
-            dmg = car.applyDamage(wanted, this.H);
-            if (dmg > 0) {
-              this.damageAt.set(rem.num, { t: this.raceTime, dmg, closing });
-            }
-          }
-        }
-      }
-
-      const lastFx = this.fxAt.has(rem.num) ? this.fxAt.get(rem.num) : -1e9;
-      let fx = false;
-      if (closing >= B.fxSpeed && this.raceTime - lastFx >= B.fxCooldown) {
-        fx = true;
-        this.fxAt.set(rem.num, this.raceTime);
-      }
-
-      if (fx || dmg > 0) {
-        events.push({
-          type: 'bump', num: rem.num, closing, damage: dmg, fx,
-          rammer: rammer === 1, headOn: rammer === 0,
-          x: (ax + bx) * 0.5, z: (az + bz) * 0.5, wrecked: car.wrecked,
-        });
-      }
+      const travel = rem.yaw - (rem.slipAngle || 0);
+      const rvx = Math.sin(travel) * rem.speed + (rem.kickX || 0);
+      const rvz = Math.cos(travel) * rem.speed + (rem.kickZ || 0);
+      const a = -(vx * nx + vz * nz), b = rvx * nx + rvz * nz;
+      const closing = a + b;
+      if (closing < B.fxSpeed) continue;
+      pair.locked = true;
+      if (this.raceTime - pair.fxAt < B.fxCooldown) continue;
+      const margin = Math.max(B.rammerMargin, B.rammerMarginShare * closing);
+      const role = a > b + margin ? 'rammer' : b > a + margin ? 'victim' : 'headon';
+      pair.predicted = true;
+      pair.fxAt = this.raceTime;
+      car.knock(nx, nz, closing, role, side);
+      events.push({
+        type: 'bump', num: rem.num, closing, role, nx, nz, previous: pair.id, x, z,
+        vulnerable: !rem.protected && car.protectTimer <= 0 && this.raceTime >= B.noDamageSeconds,
+      });
     }
     return events;
   }
 
-  // The other phone reported a damaging bump from this pair on the reliable
-  // channel (it saw the contact first, or the remote car's state lagged on
-  // one side). Our car still decides its own damage: protections, the 3 s
-  // window and the pair cooldown are checked here. If we already took a
-  // lighter hit from the same contact, only the difference is added.
-  resolveReported(car, fromNum, info) {
-    const events = this.events;
-    events.length = 0;
-    if (!car || car.wrecked || !info) return events;
-    const B = this.B;
-    const closing = Number(info.closing);
-    if (!(closing >= B.solidSpeed)) return events;
-    if (this.raceTime < B.noDamageSeconds || car.protectTimer > 0) return events;
-    const hard = closing >= B.hardSpeed;
-    const senderRammer = info.role === 'rammer';
-    const senderHeadOn = info.role === 'headon';
-    // The sender's role is the mirror of ours.
-    const wanted = senderRammer || senderHeadOn
-      ? (hard ? B.victimHardDamage : B.victimSolidDamage)
-      : (hard ? B.rammerHardDamage : B.rammerSolidDamage);
-    if (wanted <= 0) return events;
-
-    const lastHit = this.damageAt.get(fromNum);
-    if (lastHit) {
-      if (this.raceTime - lastHit.t < B.pairCooldown) {
-        // Same contact already handled locally; top up a lighter hit only
-        // while it is still fresh (e.g. our view saw a solid hit, theirs hard).
-        const extra = wanted - lastHit.dmg;
-        if (extra <= 0 || this.raceTime - lastHit.t > B.reconcileSeconds) return events;
-        const dealt = car.applyDamage(extra, this.H);
-        if (dealt > 0) {
-          lastHit.dmg += dealt;
-          lastHit.closing = Math.max(lastHit.closing, closing);
-          events.push({
-            type: 'bump', num: fromNum, closing, damage: dealt, fx: false,
-            rammer: !(senderRammer || senderHeadOn), headOn: senderHeadOn,
-            x: car.x, z: car.z, wrecked: car.wrecked, reported: true,
-          });
-        }
-        return events;
-      }
+  // Both owners receive this. A missed contact gets one mirrored shove
+  // and returns true so the caller can play the effects.
+  confirm(car, info) {
+    const pair = this.pairs[info.num], B = this.B;
+    if (!pair || info.id <= pair.id) return false;
+    pair.id = info.id;
+    const predicted = pair.predicted;
+    pair.predicted = false;
+    if (car.wrecked) return false;
+    if (!predicted) {
+      pair.locked = true;
+      pair.fxAt = this.raceTime;
+      car.knock(info.nx, info.nz, info.closing, info.role, this.selfNum < info.num ? 1 : -1);
     }
-    const dmg = car.applyDamage(wanted, this.H);
-    if (dmg > 0) {
-      this.damageAt.set(fromNum, { t: this.raceTime, dmg, closing });
-      events.push({
-        type: 'bump', num: fromNum, closing, damage: dmg, fx: true,
-        rammer: !(senderRammer || senderHeadOn), headOn: senderHeadOn,
-        x: car.x, z: car.z, wrecked: car.wrecked, reported: true,
-      });
+    if (info.damage && car.protectTimer <= 0 && info.elapsed >= B.noDamageSeconds
+        && info.elapsed - pair.damageAt >= B.pairCooldown) {
+      pair.damageAt = info.elapsed;
+      const hard = info.closing >= B.hardSpeed;
+      const amount = info.role === 'rammer'
+        ? (hard ? B.rammerHardDamage : B.rammerSolidDamage)
+        : (hard ? B.victimHardDamage : B.victimSolidDamage);
+      car.applyDamage(amount, this.H);
     }
-    return events;
+    return !predicted;
   }
 }
