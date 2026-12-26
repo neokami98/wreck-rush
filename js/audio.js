@@ -1,6 +1,7 @@
-// Wreck Rush — Web Audio synth: engine, drift, scrape, effects and a quiet
+// Wreck Rush — Web Audio synth: engine, drift, scrape, effects and a driving
 // synth music loop. Everything is generated with oscillators and noise (no
-// audio files). The context is only created after the first tap / key press.
+// audio files). Music and effects volumes are 0..1 (0 = off). The context is
+// only created after the first tap / key press.
 
 import { CONFIG } from './config.js';
 
@@ -22,8 +23,11 @@ const STEPS = 64;
 
 export class AudioEngine {
   constructor(opts = {}) {
-    this.musicOn = opts.music !== false;
-    this.soundOn = opts.sound !== false;
+    const vol = (v) => (typeof v === 'number' ? clamp(v, 0, 1) : v === false ? 0 : 1);
+    this.musicVolume = vol(opts.music != null ? opts.music : 1);
+    this.soundVolume = vol(opts.sound != null ? opts.sound : 1);
+    this.musicOn = this.musicVolume > 0;
+    this.soundOn = this.soundVolume > 0;
     this.ctx = null;
     this.unlocked = false;
     this.failed = false;
@@ -53,11 +57,11 @@ export class AudioEngine {
       this.master.connect(ctx.destination);
 
       this.musicBus = ctx.createGain();
-      this.musicBus.gain.value = this.musicOn ? A.musicLevel : 0;
+      this.musicBus.gain.value = this.musicVolume * A.musicLevel;
       this.musicBus.connect(this.master);
 
       this.sfxBus = ctx.createGain();
-      this.sfxBus.gain.value = this.soundOn ? A.sfxLevel : 0;
+      this.sfxBus.gain.value = this.soundVolume * A.sfxLevel;
       this.sfxBus.connect(this.master);
 
       // Shared white-noise buffer for drift, scrape, hats and bursts.
@@ -150,18 +154,31 @@ export class AudioEngine {
     }
   }
 
-  setMusic(on) {
-    this.musicOn = !!on;
+  setMusicVolume(v) {
+    const n = Number(v);
+    this.musicVolume = clamp(isFinite(n) ? n : 0, 0, 1);
+    this.musicOn = this.musicVolume > 0;
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.musicBus.gain.setTargetAtTime(this.musicOn ? A.musicLevel : 0, now, 0.04);
+    this.musicBus.gain.setTargetAtTime(this.musicVolume * A.musicLevel, now, 0.04);
     if (this.musicOn) this._nextTime = Math.max(this._nextTime, now + 0.06);
   }
 
-  setSound(on) {
-    this.soundOn = !!on;
+  setSoundVolume(v) {
+    const n = Number(v);
+    this.soundVolume = clamp(isFinite(n) ? n : 0, 0, 1);
+    this.soundOn = this.soundVolume > 0;
     if (!this.ctx) return;
-    this.sfxBus.gain.setTargetAtTime(this.soundOn ? A.sfxLevel : 0, this.ctx.currentTime, 0.03);
+    this.sfxBus.gain.setTargetAtTime(this.soundVolume * A.sfxLevel, this.ctx.currentTime, 0.03);
+  }
+
+  // Kept for any older caller that still passes a boolean.
+  setMusic(on) {
+    this.setMusicVolume(on ? 1 : 0);
+  }
+
+  setSound(on) {
+    this.setSoundVolume(on ? 1 : 0);
   }
 
   // Tiny synth helpers -----------------------------------------------------

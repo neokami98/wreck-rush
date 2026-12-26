@@ -36,7 +36,7 @@
     <div class="hud-top-right">
       <canvas id="minimap" width="300" height="230" aria-hidden="true"></canvas>
       <div class="hud-meta">
-        <span id="hud-version">v0.3.0</span>
+        <span id="hud-version">v0.4.0</span>
         <button id="camera-btn" class="icon-btn" type="button" aria-label="Camera view: Far" title="Camera view (C)">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2.5 12s3.6-6.2 9.5-6.2S21.5 12 21.5 12s-3.6 6.2-9.5 6.2S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
         </button>
@@ -93,15 +93,12 @@
         <div><b>TIP</b> Hold drift while steering to charge a mini-boost</div>
       </div>
 
-      <div class="toggle-row" role="group" aria-label="Audio">
-        <button id="music-toggle" class="toggle-btn on" type="button" aria-pressed="true"><span class="t-dot"></span>MUSIC</button>
-        <button id="sound-toggle" class="toggle-btn on" type="button" aria-pressed="true"><span class="t-dot"></span>SOUND</button>
-      </div>
+      <button id="menu-settings-btn" class="ghost settings-btn" type="button">SETTINGS</button>
 
       <button id="start-btn" class="cta" type="button">TAP TO DRIVE<small>OR PRESS ENTER</small></button>
 
       <div class="menu-foot">
-        <span id="menu-version">v0.3.0</span>
+        <span id="menu-version">v0.4.0</span>
         <span class="dot">•</span>
         <span>BEST LAP <b id="menu-best">--:--.--</b></span>
       </div>
@@ -132,8 +129,42 @@
       <div class="finish-actions">
         <button id="resume-btn" class="cta" type="button">RESUME</button>
         <button id="restart-btn" class="ghost" type="button">RESTART</button>
+        <button id="pause-settings-btn" class="ghost" type="button">SETTINGS</button>
         <button id="pause-menu-btn" class="ghost" type="button">MENU</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Settings panel (opened from the menu or the pause screen) -->
+  <div id="settings-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="settings-panel">
+      <div class="settings-title">SETTINGS</div>
+      <div class="setting-row">
+        <label class="setting-label" for="music-volume">MUSIC</label>
+        <input id="music-volume" class="setting-slider" type="range" min="0" max="100" step="1" value="100" />
+        <span id="music-volume-val" class="setting-value">100%</span>
+      </div>
+      <div class="setting-row">
+        <label class="setting-label" for="sfx-volume">EFFECTS</label>
+        <input id="sfx-volume" class="setting-slider" type="range" min="0" max="100" step="1" value="100" />
+        <span id="sfx-volume-val" class="setting-value">100%</span>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">CAMERA</span>
+        <div id="camera-options" class="seg-group" role="group" aria-label="Camera view">
+          <button class="seg-btn" type="button" data-camera="far" aria-pressed="true">FAR</button>
+          <button class="seg-btn" type="button" data-camera="near" aria-pressed="false">NEAR</button>
+          <button class="seg-btn" type="button" data-camera="driver" aria-pressed="false">DRIVER</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">GRAPHICS</span>
+        <div id="graphics-options" class="seg-group" role="group" aria-label="Graphics quality">
+          <button class="seg-btn" type="button" data-graphics="high" aria-pressed="true">HIGH</button>
+          <button class="seg-btn" type="button" data-graphics="low" aria-pressed="false">LOW</button>
+        </div>
+      </div>
+      <button id="settings-close-btn" class="cta" type="button">CLOSE</button>
     </div>
   </div>
 

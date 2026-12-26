@@ -4,18 +4,22 @@
 const NEON_LOOP = {
   id: 'neon-loop',
   name: 'Neon Loop',
-  trackVersion: 2,
+  trackVersion: 3,
   track: {
     // Closed loop, driven in list order. x, z in metres.
+    // v3: the east loop is longer and rounder so clean main laps run ~54 s at
+    // the higher v0.4 top speed; the west sweeper and shortcut region are
+    // unchanged in shape.
     controlPoints: [
       [-130, 125], [-55, 125], [20, 125], [95, 120],
-      // Turn 1 sweeper and east hook
-      [165, 108], [230, 78], [280, 30], [300, -30],
-      [312, -95], [306, -155], [275, -197], [225, -210], [178, -185], [148, -132],
+      // Turn 1 sweeper and long east loop
+      [170, 108], [250, 88], [320, 50], [370, -6], [396, -76],
+      [396, -150], [372, -218], [328, -266], [268, -282],
+      [212, -262], [172, -222], [146, -172], [124, -118],
       // Turn 2 into the chicane
-      [118, -100], [78, -132],
+      [78, -136],
       // Chicane
-      [28, -158], [-12, -122], [-52, -152],
+      [28, -160], [-12, -123], [-52, -153],
       // Bottom sweep
       [-102, -134], [-168, -164], [-240, -182], [-308, -156],
       // West sweeper
@@ -29,20 +33,20 @@ const NEON_LOOP = {
     gridBack: 9,
     laps: 3,
     checkpoints: 28,
-    // One shortcut: branches off the bottom sweep (s ~1308), runs straight up
-    // the inside of the west sweeper and rejoins it (s ~1732). Its entry and
-    // exit arcs are ~48 m and ~53 m radius, so it is flat-out in top speed
-    // without drifting. Narrower than the main road.
+    // One shortcut: branches off the bottom sweep (s ~1523), runs straight up
+    // the inside of the west sweeper and rejoins it (s ~1967). Its entry and
+    // exit arcs are ~44 m radius, so it is flat-out in top speed without
+    // drifting. Narrower than the main road.
     shortcut: {
       controlPoints: [
-        [-275.32, -173.35], [-282.58, -169.68], [-289.12, -164.84], [-294.74, -158.96],
-        [-299.29, -152.22], [-302.64, -144.81], [-304.69, -136.94], [-305.37, -128.83],
+        [-264.03, -177.38], [-271.41, -174.34], [-278.12, -170.02], [-283.93, -164.56],
+        [-288.67, -158.14], [-292.17, -150.97], [-294.31, -143.29], [-295.04, -135.34],
         // Straight past the west sweeper
-        [-305.37, -102.07], [-305.37, -75.31], [-305.37, -48.54], [-305.37, -21.78],
-        [-305.37, 4.98], [-305.37, 31.74], [-305.37, 58.51], [-305.37, 85.27],
+        [-295.04, -106.54], [-295.04, -77.74], [-295.04, -48.94], [-295.04, -20.14],
+        [-295.04, 8.67], [-295.04, 37.47], [-295.04, 66.27], [-295.04, 95.07],
         // Exit arc back onto the sweeper
-        [-304.72, 93.57], [-302.79, 101.67], [-299.62, 109.37], [-295.28, 116.48],
-        [-289.9, 122.83], [-283.59, 128.26], [-276.51, 132.64], [-268.83, 135.87],
+        [-294.24, 103.46], [-291.86, 111.54], [-287.99, 119.02], [-282.78, 125.64],
+        [-276.4, 131.14], [-269.1, 135.34], [-261.14, 138.08],
       ],
       halfWidth: 5.7,          // 11.4 m wide, still narrower than the main road
     },

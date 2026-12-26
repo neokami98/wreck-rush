@@ -1091,6 +1091,7 @@ function buildMountains(scene, track) {
   }));
   mesh.frustumCulled = false;
   scene.add(mesh);
+  return mesh;
 }
 
 function buildSkyline(scene, track, tex) {
@@ -1131,6 +1132,7 @@ function buildSkyline(scene, track, tex) {
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.frustumCulled = false;
   scene.add(mesh);
+  return mesh;
 }
 
 function buildScenery(scene, track) {
@@ -1253,7 +1255,7 @@ function buildScenery(scene, track) {
   lm.add(halo);
   scene.add(lm);
 
-  return { lm, lmCrystals: [main, left, right], lmHalo: halo, lmBeam: beam };
+  return { lm, lmCrystals: [main, left, right], lmHalo: halo, lmBeam: beam, crystals, rocks };
 }
 
 // ------------------------------------------------------------ car and FX
@@ -1390,76 +1392,85 @@ function buildCar(tex) {
   underglow.position.y = 0.03;
   root.add(underglow);
 
-  // Driver-view cockpit: a compact, light dashboard and a steering wheel.
-  // Kept small and centred so it never reaches the touch controls, and it is
-  // only shown while the driver camera is active (the exterior is hidden).
+  // Driver-view cockpit: a full-width dashboard along the bottom of the
+  // screen, the bonnet ahead in the car's colour and a low, partly hidden
+  // steering wheel. Only shown while the driver camera is active (the
+  // exterior is hidden then), so it is shaped for that view alone.
   const cockpit = new THREE.Group();
   cockpit.visible = false;
   root.add(cockpit);
 
   const dashMat = new THREE.MeshStandardMaterial({
-    color: 0xd8d2f5, roughness: 0.5, metalness: 0.12, flatShading: true,
-    emissive: 0x3a3268, emissiveIntensity: 0.5,
+    color: 0x1b1240, roughness: 0.55, metalness: 0.3, flatShading: true,
+    emissive: 0x150c34, emissiveIntensity: 0.6,
   });
   const dashTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x2a1f52, roughness: 0.55, metalness: 0.35, flatShading: true,
+    color: 0x2b1f5c, roughness: 0.5, metalness: 0.4, flatShading: true,
   });
-  // Shelf in front of the driver (top surface faces up toward the eye).
-  const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 0.3), dashMat);
-  shelf.position.set(0, 0.838, 0.64);
-  shelf.rotation.x = 0.14;
-  cockpit.add(shelf);
-  const shelfEdge = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.014, 0.014), glowMat);
-  shelfEdge.position.set(0, 0.878, 0.505);
-  cockpit.add(shelfEdge);
-  // Instrument binnacle with two small glowing gauges.
-  const binnacle = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.13), dashMat);
-  binnacle.position.set(0, 0.882, 0.485);
-  binnacle.rotation.x = 0.3;
-  cockpit.add(binnacle);
-  const gaugeMats = [
-    new THREE.MeshBasicMaterial({ color: 0x19f4ff, fog: false, toneMapped: false }),
-    new THREE.MeshBasicMaterial({ color: 0xff4fd8, fog: false, toneMapped: false }),
-  ];
-  const gaugeGeo = new THREE.CircleGeometry(0.025, 12);
-  for (let i = 0; i < 2; i++) {
-    const gauge = new THREE.Mesh(gaugeGeo, gaugeMats[i]);
-    gauge.position.set(i === 0 ? -0.065 : 0.065, 0.893, 0.414);
-    gauge.rotation.y = Math.PI;
-    cockpit.add(gauge);
-  }
-  // Dark screened centre strip on the shelf.
-  const screenMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.006, 0.07), dashTrimMat);
-  screenMesh.position.set(0, 0.876, 0.61);
-  screenMesh.rotation.x = 0.14;
-  cockpit.add(screenMesh);
 
-  // Steering wheel: dark rim with a bright top marker so the turn is obvious.
+  // Wide dashboard top running from just below the eye to the screen edge.
+  const dashTop = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.06, 0.8), dashMat);
+  dashTop.position.set(0, 0.83, 0.55);
+  cockpit.add(dashTop);
+  // Driver-facing lower panel so no gap opens under the dash on tall screens.
+  const dashBack = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.62, 0.06), dashMat);
+  dashBack.position.set(0, 0.55, 0.16);
+  cockpit.add(dashBack);
+  // Glowing lip along the front edge of the dashboard.
+  const dashLip = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.018, 0.03), glowMat);
+  dashLip.position.set(0, 0.868, 0.955);
+  cockpit.add(dashLip);
+  // Subtle trim strips either side of the wheel on the dash top.
+  for (const sx of [-1.05, 1.05]) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.16), dashTrimMat);
+    vent.position.set(sx, 0.866, 0.5);
+    cockpit.add(vent);
+  }
+
+  // Bonnet: wedge ahead of the dashboard in the player's car colour, with two
+  // accent stripes and a glow lip at the nose. It stays low so the road ahead
+  // remains clear.
+  const bonnet = new THREE.Mesh(extrudeProfileX([
+    [0.94, 0.4], [2.03, 0.4], [2.03, 0.64], [1.78, 0.86], [1.38, 0.905], [0.96, 0.8],
+  ], 0.94), bodyMat);
+  cockpit.add(bonnet);
+  for (const sx of [-0.3, 0.3]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.012, 0.42), accentMat);
+    stripe.position.set(sx, 0.888, 1.57);
+    stripe.rotation.x = 0.112;
+    cockpit.add(stripe);
+  }
+  const noseGlow = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.02, 0.03), glowMat);
+  noseGlow.position.set(0, 0.652, 2.04);
+  cockpit.add(noseGlow);
+
+  // Steering wheel: low and partly cut off by the bottom of the screen. The
+  // bright top marker makes the turn obvious.
   const wheelRoot = new THREE.Group();
-  wheelRoot.position.set(0, 0.928, 0.33);
-  wheelRoot.rotation.x = -Math.PI + 0.29;
+  wheelRoot.position.set(0, 0.89, 0.31);
+  wheelRoot.rotation.x = -Math.PI + 0.33;
   cockpit.add(wheelRoot);
   const wheelSpin = new THREE.Group();
   wheelRoot.add(wheelSpin);
-  wheelSpin.add(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.02, 8, 26), darkMat));
-  const marker = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.026, 0.046), glowMat);
-  marker.position.set(0, -0.135, 0);
+  wheelSpin.add(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.024, 8, 30), darkMat));
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.032, 0.052), glowMat);
+  marker.position.set(0, -0.19, 0);
   wheelSpin.add(marker);
-  const spokeH = new THREE.BoxGeometry(0.09, 0.026, 0.022);
+  const spokeH = new THREE.BoxGeometry(0.14, 0.028, 0.024);
   const spokeL = new THREE.Mesh(spokeH, dashTrimMat);
-  spokeL.position.set(0.078, 0.01, 0);
+  spokeL.position.set(0.1, 0, 0);
   wheelSpin.add(spokeL);
   const spokeR = new THREE.Mesh(spokeH, dashTrimMat);
-  spokeR.position.set(-0.078, 0.01, 0);
+  spokeR.position.set(-0.1, 0, 0);
   wheelSpin.add(spokeR);
-  const spokeD = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.09, 0.022), dashTrimMat);
-  spokeD.position.set(0, 0.075, 0);
+  const spokeD = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.12, 0.024), dashTrimMat);
+  spokeD.position.set(0, 0.1, 0);
   wheelSpin.add(spokeD);
-  const hubGeo = new THREE.CylinderGeometry(0.042, 0.048, 0.042, 12);
+  const hubGeo = new THREE.CylinderGeometry(0.055, 0.062, 0.046, 14);
   hubGeo.rotateX(Math.PI / 2);
   wheelSpin.add(new THREE.Mesh(hubGeo, dashTrimMat));
-  const hubCap = new THREE.Mesh(new THREE.CircleGeometry(0.02, 10), glowMat);
-  hubCap.position.set(0, 0, 0.023);
+  const hubCap = new THREE.Mesh(new THREE.CircleGeometry(0.026, 12), glowMat);
+  hubCap.position.set(0, 0, 0.025);
   wheelSpin.add(hubCap);
 
   const exterior = [body, shadow, underglow];
@@ -1585,7 +1596,9 @@ function buildSpeedStreaks() {
   const rand = mulberry32(4242);
   for (let i = 0; i < count; i++) {
     const b = i * 5;
-    seeds[b] = rand() * TAU;           // direction around screen centre
+    // Directions cover the top and sides; the bottom sector (car, dashboard
+    // and wheel) is left clear.
+    seeds[b] = -0.62 + rand() * (Math.PI + 1.24);
     seeds[b + 1] = rand();             // starting phase
     seeds[b + 2] = 0.7 + rand() * 0.6; // travel speed multiplier
     seeds[b + 3] = sf.streakLengthMin + rand() * (sf.streakLengthMax - sf.streakLengthMin);
@@ -1594,7 +1607,7 @@ function buildSpeedStreaks() {
     base[i * 3 + 1] = c.g;
     base[i * 3 + 2] = c.b;
   }
-  return { mesh, geo, pos, col, seeds, base, count, intensity: 0, phase: 0 };
+  return { mesh, geo, pos, col, seeds, base, count, normal: 0, boost: 0, phase: 0 };
 }
 
 const CAR_Y = 0.07;
@@ -1606,6 +1619,8 @@ export class Renderer {
     this.time = 0;
     this.mode = 'idle';
     this.view = 'far';
+    this.quality = 'high';
+    this.lowFx = false;
     this.lastPose = null;
 
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -1654,9 +1669,10 @@ export class Renderer {
     buildArches(this.scene, track);
     buildPosts(this.scene, track);
     this.sky = buildSky(this.scene, this.tex);
-    buildMountains(this.scene, track);
-    buildSkyline(this.scene, track, this.tex.windows);
+    const mountains = buildMountains(this.scene, track);
+    const skyline = buildSkyline(this.scene, track, this.tex.windows);
     this.scenery = buildScenery(this.scene, track);
+    this.farScenery = [mountains, skyline, this.scenery.crystals, this.scenery.rocks];
     this.lmBaseY = this.scenery.lmCrystals.map((m) => m.position.y);
 
     // Car and particles.
@@ -1683,7 +1699,8 @@ export class Renderer {
   }
 
   resize(width, height) {
-    const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.render.maxPixelRatio);
+    const cap = this.quality === 'low' ? CONFIG.render.lowPixelRatio : CONFIG.render.maxPixelRatio;
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.dpr = dpr;
@@ -1691,6 +1708,22 @@ export class Renderer {
     this.gl.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
+  }
+
+  // 'high' (default) or 'low' for weaker phones: low renders fewer pixels,
+  // hides distant scenery and cuts particles and speed streaks.
+  setQuality(name) {
+    this.quality = name === 'low' ? 'low' : 'high';
+    this.lowFx = this.quality === 'low';
+    if (this.farScenery) {
+      for (let i = 0; i < this.farScenery.length; i++) this.farScenery[i].visible = !this.lowFx;
+    }
+    if (this.lowFx && this.streaks) {
+      this.streaks.normal = 0;
+      this.streaks.boost = 0;
+      this.streaks.mesh.visible = false;
+    }
+    if (this.gl) this.resize(this.width || window.innerWidth || 800, this.height || window.innerHeight || 600);
   }
 
   setCarColor(index) {
@@ -1740,7 +1773,8 @@ export class Renderer {
     this.cam.posInit = false;
     this.cam.lookInit = false;
     this.shake = 0;
-    this.streaks.intensity = 0;
+    this.streaks.normal = 0;
+    this.streaks.boost = 0;
     this.streaks.mesh.visible = false;
     this._applyViewVisibility();
     this.placeCar(pose, 0);
@@ -1755,7 +1789,8 @@ export class Renderer {
     const viewCfg = CONFIG.camera.views[this.view];
     cam.fov = viewCfg && viewCfg.fov ? viewCfg.fov : CONFIG.camera.fov;
     this.shake = 0;
-    this.streaks.intensity = 0;
+    this.streaks.normal = 0;
+    this.streaks.boost = 0;
     this.streaks.mesh.visible = false;
     this.acc.puff = this.acc.spark = this.acc.boost = this.acc.wall = 0;
     this.sparks.clear();
@@ -1771,7 +1806,7 @@ export class Renderer {
     root.position.set(pose.x, CAR_Y, pose.z);
     root.rotation.y = pose.yaw;
 
-    const sr = clamp(Math.abs(pose.speed) / 36, 0, 1.2);
+    const sr = clamp(Math.abs(pose.speed) / CONFIG.car.topSpeed, 0, 1.2);
     const rollTarget = clamp(
       -pose.steer * (0.03 + 0.075 * sr) + (pose.slipAngle || 0) * (pose.drifting ? 0.16 : 0.04),
       -0.17, 0.17
@@ -1844,7 +1879,7 @@ export class Renderer {
     const view = cc.views[this.view] || cc.views.far;
     const cam = this.cam;
     const speedAbs = Math.abs(pose.speed);
-    const sr = clamp(speedAbs / 36, 0, 1.35);
+    const sr = clamp(speedAbs / CONFIG.car.topSpeed, 0, 1.35);
 
     const targetYaw = pose.yaw - (pose.slipAngle || 0) * 0.42;
     if (!cam.posInit) cam.yaw = targetYaw;
@@ -1907,7 +1942,7 @@ export class Renderer {
     const v = cc.views.driver;
     const cam = this.cam;
     const speedAbs = Math.abs(pose.speed);
-    const sr = clamp(speedAbs / 36, 0, 1.35);
+    const sr = clamp(speedAbs / CONFIG.car.topSpeed, 0, 1.35);
 
     const targetYaw = pose.yaw;
     if (!cam.posInit) cam.yaw = targetYaw;
@@ -1945,54 +1980,79 @@ export class Renderer {
     }
   }
 
-  // Radial light streaks around the screen edges at speed and boost.
+  // Radial light streaks hugging the screen edges at speed: a few faint ones
+  // near base top speed, a full burst during drift boost. The band and the
+  // excluded bottom sector keep them off the road centre, the car, the
+  // dashboard and the wheel.
   _updateSpeedStreaks(dt, pose) {
     const fx = this.streaks;
     const sf = CONFIG.speedFx;
-    const sr = clamp(Math.abs(pose.speed) / 36, 0, 1.35);
-    let target = this.mode === 'race'
-      ? clamp((sr - sf.streakMinShare) / (1 - sf.streakMinShare), 0, 1)
-      : 0;
-    if (pose.boosting && this.mode === 'race') target = Math.min(1, target + 0.3);
-    fx.intensity += (target - fx.intensity) * (dt > 0 ? 1 - Math.exp(-6 * dt) : 1);
-    if (fx.intensity < 0.015) {
+    if (this.lowFx) {
+      fx.normal = 0;
+      fx.boost = 0;
+      fx.mesh.visible = false;
+      return;
+    }
+    const racing = this.mode === 'race';
+    const sr = clamp(Math.abs(pose.speed) / CONFIG.car.topSpeed, 0, 1.35);
+    const targetNormal = racing ? clamp((sr - sf.normalMinShare) / (1 - sf.normalMinShare), 0, 1) : 0;
+    const targetBoost = racing && pose.boosting ? 1 : 0;
+    fx.normal += (targetNormal - fx.normal) * (dt > 0 ? 1 - Math.exp(-7 * dt) : 1);
+    fx.boost += (targetBoost - fx.boost) * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1);
+    if (fx.normal < 0.015) fx.normal = 0;
+    if (fx.boost < 0.015) fx.boost = 0;
+    if (fx.normal <= 0 && fx.boost <= 0) {
       fx.mesh.visible = false;
       return;
     }
     fx.mesh.visible = true;
-    fx.phase = (fx.phase + dt * sf.streakSpeed * (0.45 + 0.55 * fx.intensity)) % 1;
+    fx.phase = (fx.phase + dt * sf.streakSpeed * (0.55 + 0.55 * fx.boost + 0.2 * fx.normal)) % 1;
 
     const halfH = Math.tan((this.camera.fov * Math.PI) / 360);
     const halfW = halfH * (this.camera.aspect || 1.7);
-    const thick = sf.streakThickness * (0.75 + 0.55 * fx.intensity);
-    const opacity = sf.streakOpacity * fx.intensity;
+    const unit = Math.min(halfW, halfH);
+    const thick = sf.streakThickness * (0.85 + 0.45 * fx.boost + 0.2 * fx.normal);
     const pos = fx.pos, col = fx.col, seeds = fx.seeds, base = fx.base;
     const count = fx.count;
+    const normalCount = sf.streakNormal;
     for (let i = 0; i < count; i++) {
+      let a;
+      if (i < normalCount) a = Math.max(sf.normalOpacity * fx.normal, sf.streakOpacity * fx.boost);
+      else a = sf.streakOpacity * fx.boost;
+      const v = i * 18;
+      if (a < 0.01) {
+        // Park unused quads outside the clip volume.
+        for (let k = 0; k < 18; k++) { pos[v + k] = 2; col[v + k] = 0; }
+        continue;
+      }
       const b = i * 5;
       const ang = seeds[b];
       const phase = (seeds[b + 1] + fx.phase * seeds[b + 2]) % 1;
-      const rad = sf.streakInner + (sf.streakOuter - sf.streakInner) * phase;
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      const cx = ca * rad * halfW, cy = sa * rad * halfH;
+      // Distance along the ray from screen centre as a share of the distance
+      // to the screen edge in that direction, so streaks stay at the rim on
+      // any aspect ratio.
+      const edge = 1 / Math.max(Math.abs(ca), Math.abs(sa), 1e-4);
+      const share = sf.streakInner + (sf.streakOuter - sf.streakInner) * phase;
+      const k = share * edge;
+      const cx = ca * k * halfW, cy = sa * k * halfH;
 
       // Outward radial direction in the camera's screen plane.
       let dx = ca * halfW, dy = sa * halfH;
       const dl = Math.hypot(dx, dy) || 1;
       dx /= dl; dy /= dl;
 
-      const len = seeds[b + 3] * (0.65 + 0.7 * rad) * (halfW + halfH) * 0.5;
+      const len = seeds[b + 3] * unit * (1 + 0.75 * fx.boost) * (0.75 + 0.35 * fx.normal);
       const hx = dx * len * 0.5, hy = dy * len * 0.5;
       const px = -dy * thick, py = dx * thick;
       const tailX = cx - hx, tailY = cy - hy;
       const headX = cx + hx, headY = cy + hy;
 
       // Fade in at spawn, out toward the corner; tail dim, head bright.
-      const fade = Math.min(1, phase / 0.16) * Math.min(1, (1 - phase) / 0.24);
-      const a = opacity * fade;
+      const fade = Math.min(1, phase / 0.16) * Math.min(1, (1 - phase) / 0.22);
+      const alpha = a * fade;
       const cr = base[i * 3], cg = base[i * 3 + 1], cb = base[i * 3 + 2];
 
-      const v = i * 18;
       pos[v] = tailX + px; pos[v + 1] = tailY + py; pos[v + 2] = -1;
       pos[v + 3] = tailX - px; pos[v + 4] = tailY - py; pos[v + 5] = -1;
       pos[v + 6] = headX + px; pos[v + 7] = headY + py; pos[v + 8] = -1;
@@ -2000,8 +2060,8 @@ export class Renderer {
       pos[v + 12] = tailX - px; pos[v + 13] = tailY - py; pos[v + 14] = -1;
       pos[v + 15] = headX - px; pos[v + 16] = headY - py; pos[v + 17] = -1;
 
-      const tr = cr * a * 0.15, tg = cg * a * 0.15, tb = cb * a * 0.15;
-      const hr = cr * a, hg = cg * a, hb = cb * a;
+      const tr = cr * alpha * 0.15, tg = cg * alpha * 0.15, tb = cb * alpha * 0.15;
+      const hr = cr * alpha, hg = cg * alpha, hb = cb * alpha;
       col[v] = tr; col[v + 1] = tg; col[v + 2] = tb;
       col[v + 3] = tr; col[v + 4] = tg; col[v + 5] = tb;
       col[v + 6] = hr; col[v + 7] = hg; col[v + 8] = hb;
@@ -2027,9 +2087,10 @@ export class Renderer {
     const tvx = Math.sin(pose.yaw - (pose.slipAngle || 0)) * pose.speed;
     const tvz = Math.cos(pose.yaw - (pose.slipAngle || 0)) * pose.speed;
     const acc = this.acc;
+    const fxK = this.lowFx ? 0.3 : 1; // low graphics: far fewer particles
 
-    // Drift smoke and sparks from the rear wheels.
-    if (pose.drifting && speedAbs > 8) {
+    // Drift smoke and sparks from the rear wheels (no smoke on Low graphics).
+    if (pose.drifting && speedAbs > 8 && !this.lowFx) {
       const slip = Math.abs(pose.slipAngle || 0);
       const boosted = !!pose.boosting;
       acc.puff += dt * (9 + 18 * clamp(slip / 0.5, 0, 1));
@@ -2051,7 +2112,7 @@ export class Renderer {
           r, g, b, 0.4 + Math.random() * 0.3, 2.2, 1.4
         );
       }
-      acc.spark += dt * (slip > 0.22 ? 26 : 0);
+      acc.spark += dt * (slip > 0.22 ? 26 : 0) * fxK;
       while (acc.spark >= 1) {
         acc.spark -= 1;
         acc.flip ^= 1;
@@ -2071,7 +2132,7 @@ export class Renderer {
 
     // Wall scrape sparks.
     if (pose.wallContact && speedAbs > 5) {
-      acc.wall += dt * 64;
+      acc.wall += dt * 64 * fxK;
       while (acc.wall >= 1) {
         acc.wall -= 1;
         const ss = pose.wallSide || 1;
@@ -2094,7 +2155,7 @@ export class Renderer {
 
     // Boost trail from the exhausts.
     if (pose.boosting && speedAbs > 4) {
-      acc.boost += dt * 70;
+      acc.boost += dt * 70 * fxK;
       while (acc.boost >= 1) {
         acc.boost -= 1;
         acc.flip ^= 1;
@@ -2123,7 +2184,7 @@ export class Renderer {
     this.shake = Math.min(CONFIG.camera.shakeMax, Math.max(this.shake, clamp(impact / 90, 0.03, 0.3)));
     if (this.mode !== 'race') return;
     const w = this.wallSpark;
-    const n = Math.min(18, 6 + Math.round(impact));
+    const n = Math.round(Math.min(18, 6 + Math.round(impact)) * (this.lowFx ? 0.3 : 1));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
       const sp = 1.5 + Math.random() * (2 + impact * 0.22);
@@ -2143,7 +2204,8 @@ export class Renderer {
     const fx = Math.sin(pose.yaw), fz = Math.cos(pose.yaw);
     const rx = -Math.cos(pose.yaw), rz = Math.sin(pose.yaw);
     const tc = this.carColor, gm = this.gold;
-    for (let i = 0; i < 22; i++) {
+    const n = this.lowFx ? 7 : 22;
+    for (let i = 0; i < n; i++) {
       const lat = (Math.random() - 0.5) * 2.2;
       const back = 1.6 + Math.random() * 1.2;
       this.sparks.emit(

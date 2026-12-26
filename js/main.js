@@ -68,6 +68,22 @@ function readBool(key, fallback) {
   return fallback;
 }
 
+// Volume stored as 0..1. Falls back to the old v0.3 on/off key once.
+function readVolume(key, legacyKey, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw != null) {
+      const v = parseFloat(raw);
+      if (isFinite(v) && v >= 0 && v <= 1) return v;
+    }
+    if (legacyKey) {
+      const old = localStorage.getItem(legacyKey);
+      if (old === '0') return 0;
+    }
+  } catch (err) { /* ignore */ }
+  return fallback;
+}
+
 function boot() {
   const track = new Track(MAP.track);
   const car = new Car();
@@ -97,8 +113,12 @@ function boot() {
     onResume: () => resumeRace(),
     onRestart: () => startRace(),
     onPauseMenu: () => toMenu(),
-    onMusicToggle: () => toggleMusic(),
-    onSoundToggle: () => toggleSound(),
+    onOpenSettings: () => openSettings(),
+    onCloseSettings: () => closeSettings(),
+    onMusicVolume: (v) => setMusicVolume(v),
+    onSfxVolume: (v) => setSoundVolume(v),
+    onCameraSelect: (name) => selectCameraView(name),
+    onGraphicsSelect: (q) => setGraphics(q),
   });
   hud.setVersion(VERSION);
 
@@ -123,25 +143,35 @@ function boot() {
     writeRaw(CONFIG.storage.carColorKey, index);
   }
 
-  // ---- audio (Web Audio synth, started on the first tap / key press)
-  const audio = new AudioEngine({
-    music: readBool(CONFIG.storage.musicKey, true),
-    sound: readBool(CONFIG.storage.soundKey, true),
-  });
-  hud.setAudio(audio.musicOn, audio.soundOn);
+  // ---- graphics quality ('high' default, 'low' for weaker phones)
+  let graphics = readString(CONFIG.storage.graphicsKey) === 'low' ? 'low' : 'high';
+  renderer.setQuality(graphics);
+  hud.setGraphics(graphics);
 
-  function toggleMusic() {
-    audio.setMusic(!audio.musicOn);
-    writeRaw(CONFIG.storage.musicKey, audio.musicOn ? '1' : '0');
-    hud.setAudio(audio.musicOn, audio.soundOn);
-    audio.unlock();
+  function setGraphics(q) {
+    graphics = q === 'low' ? 'low' : 'high';
+    renderer.setQuality(graphics);
+    hud.setGraphics(graphics);
+    writeRaw(CONFIG.storage.graphicsKey, graphics);
   }
 
-  function toggleSound() {
-    audio.setSound(!audio.soundOn);
-    writeRaw(CONFIG.storage.soundKey, audio.soundOn ? '1' : '0');
-    hud.setAudio(audio.musicOn, audio.soundOn);
-    audio.unlock();
+  // ---- audio (Web Audio synth, started on the first tap / key press)
+  const audio = new AudioEngine({
+    music: readVolume(CONFIG.storage.musicVolKey, CONFIG.storage.legacyMusicKey, 1),
+    sound: readVolume(CONFIG.storage.sfxVolKey, CONFIG.storage.legacySoundKey, 1),
+  });
+  hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
+
+  function setMusicVolume(v) {
+    audio.setMusicVolume(v);
+    writeRaw(CONFIG.storage.musicVolKey, audio.musicVolume);
+    hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
+  }
+
+  function setSoundVolume(v) {
+    audio.setSoundVolume(v);
+    writeRaw(CONFIG.storage.sfxVolKey, audio.soundVolume);
+    hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
   }
 
   const unlockAudio = () => audio.unlock();
@@ -176,6 +206,14 @@ function boot() {
     writeRaw(CONFIG.storage.cameraViewKey, next);
   }
 
+  // Chosen from the settings panel (menu or pause screen).
+  function selectCameraView(name) {
+    if (!CONFIG.camera.views[name]) return;
+    if (state === 'race' && !paused) return;
+    applyCameraView(name, false);
+    writeRaw(CONFIG.storage.cameraViewKey, name);
+  }
+
   // ---- first-race hint (shown once, skippable)
   let hintSeen = readBool(CONFIG.storage.hintSeenKey, false);
   function maybeShowHint() {
@@ -188,6 +226,7 @@ function boot() {
   // ---- race state
   let state = 'menu';
   let paused = false;
+  let settingsOpen = false;
   const stepH = CONFIG.physics.step;
   let accumulator = 0;
   const events = [];
@@ -307,6 +346,7 @@ function boot() {
   function startRace() {
     if (document.body.classList.contains('portrait-lock')) return;
     paused = false;
+    settingsOpen = false;
     resetRace();
     audio.unlock();
     hud.showRace();
@@ -331,6 +371,7 @@ function boot() {
   function resumeRace() {
     if (!paused) return;
     paused = false;
+    settingsOpen = false;
     accumulator = 0;
     last = performance.now();
     hud.hidePause();
@@ -340,6 +381,7 @@ function boot() {
 
   function toMenu() {
     paused = false;
+    settingsOpen = false;
     releaseWake();
     resetRace();
     renderer.enterMenu(pose);
@@ -348,6 +390,22 @@ function boot() {
     state = 'menu';
     syncCameraBody();
     input.clear();
+  }
+
+  // ---- settings panel (menu or pause; closing returns to pause during a race)
+  function openSettings() {
+    if (state !== 'menu' && !(state === 'race' && paused)) return;
+    settingsOpen = true;
+    hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
+    hud.setGraphics(graphics);
+    hud.setCameraView(cameraView);
+    hud.openSettings();
+  }
+
+  function closeSettings() {
+    if (!settingsOpen) return;
+    settingsOpen = false;
+    hud.closeSettings();
   }
 
   document.getElementById('start-btn').addEventListener('click', () => startRace());
@@ -365,6 +423,11 @@ function boot() {
       return;
     }
     if (e.code === 'Escape') {
+      if (settingsOpen) {
+        e.preventDefault();
+        closeSettings();
+        return;
+      }
       if (state === 'race' && !race.finishShown) {
         e.preventDefault();
         if (paused) resumeRace();
@@ -373,6 +436,7 @@ function boot() {
       return;
     }
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+    if (settingsOpen) return;
     if (document.body.classList.contains('portrait-lock')) return;
     if (state === 'menu') {
       e.preventDefault();

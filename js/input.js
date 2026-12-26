@@ -65,8 +65,12 @@ export class Input {
     bb.addEventListener('lostpointercapture', this._onBrakeUp);
 
     // Block page scroll, zoom, pull-to-refresh, long-press menus and gestures.
-    // (touchstart is left alone so menu buttons still receive their click.)
-    const stop = (e) => e.preventDefault();
+    // (touchstart is left alone so menu buttons still receive their click;
+    // touchmove on a settings slider is left to the slider itself.)
+    const stop = (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('setting-slider')) return;
+      e.preventDefault();
+    };
     document.addEventListener('touchmove', stop, { passive: false });
     document.addEventListener('gesturestart', stop, { passive: false });
     document.addEventListener('gesturechange', stop, { passive: false });

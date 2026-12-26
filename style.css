@@ -527,49 +527,117 @@ body:not(.playing) #brake-button {
   color: var(--amber);
 }
 
-.toggle-row {
-  display: flex;
-  gap: 8px;
+.settings-btn {
+  align-self: flex-start;
 }
 
-.toggle-btn {
-  pointer-events: auto;
-  display: inline-flex;
+/* Settings panel (menu or pause) */
+#settings-overlay {
+  z-index: 38;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(20, 9, 54, 0.82), rgba(5, 2, 16, 0.93));
+  animation: fadeIn 0.16s ease-out;
+}
+
+.settings-panel {
+  width: min(440px, 92vw);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(7px, 1.9vmin, 13px);
+  padding: clamp(12px, 2.8vmin, 22px) clamp(14px, 3.4vmin, 26px);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(30, 15, 74, 0.95), rgba(11, 5, 32, 0.97));
+  border: 1px solid var(--stroke);
+  box-shadow: 0 0 44px rgba(80, 30, 180, 0.45), inset 0 0 26px rgba(25, 244, 255, 0.05);
+}
+
+.settings-title {
+  text-align: center;
+  font-size: clamp(20px, 5vmin, 30px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  background: linear-gradient(95deg, var(--cyan) 0%, #b18cff 45%, var(--magenta) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 12px rgba(255, 43, 214, 0.4));
+}
+
+.setting-row {
+  display: flex;
   align-items: center;
+  gap: clamp(8px, 1.8vmin, 14px);
+  min-height: 32px;
+}
+
+.setting-label {
+  flex: 0 0 4.9em;
+  font-size: clamp(10px, 2vmin, 13px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--cyan);
+}
+
+.setting-slider {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  pointer-events: auto;
+  touch-action: none;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.setting-value {
+  flex: 0 0 2.9em;
+  text-align: right;
+  font-size: clamp(10px, 2vmin, 13px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.seg-group {
+  flex: 1;
+  display: flex;
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 99px;
+}
+
+.seg-btn {
+  pointer-events: auto;
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: 10px;
   border: 1px solid var(--stroke);
   background: rgba(255, 255, 255, 0.05);
-  color: rgba(240, 234, 255, 0.5);
-  font-size: clamp(9px, 1.7vmin, 11px);
+  color: rgba(240, 234, 255, 0.6);
+  font-size: clamp(10px, 2vmin, 13px);
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   cursor: pointer;
-  transition: color 0.1s linear, border-color 0.1s linear, background 0.1s linear;
+  transition: color 0.1s linear, border-color 0.1s linear, background 0.1s linear, transform 0.06s ease;
 }
 
-.toggle-btn .t-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
-  transition: background 0.1s linear, box-shadow 0.1s linear;
-}
-
-.toggle-btn.on {
+.seg-btn.selected {
   color: var(--ink);
-  border-color: rgba(25, 244, 255, 0.45);
-  background: rgba(25, 244, 255, 0.1);
+  border-color: rgba(25, 244, 255, 0.6);
+  background: rgba(25, 244, 255, 0.14);
+  box-shadow: 0 0 12px rgba(25, 244, 255, 0.18);
 }
 
-.toggle-btn.on .t-dot {
-  background: var(--cyan);
-  box-shadow: 0 0 8px var(--cyan);
-}
-
-.toggle-btn:active {
+.seg-btn:active {
   transform: scale(0.96);
+}
+
+#settings-close-btn {
+  align-self: center;
+  min-width: 150px;
+  padding: clamp(8px, 1.7vmin, 12px) 22px;
+  font-size: clamp(13px, 2.8vmin, 18px);
 }
 
 .cta {
@@ -849,33 +917,40 @@ body.paused #controls {
   transform: scale(0.96);
 }
 
-/* Driver view: compact speedo at the top so the clear centre-bottom stays
-   free for the dashboard and wheel; it never sits on top of the cockpit. */
+/* Driver view: the speed readout sits on the right half of the dashboard,
+   clear of the steering wheel, the road ahead and the touch controls. */
 body.cam-driver .speedo {
-  bottom: auto;
-  top: calc(8px + var(--sat));
-  min-width: 86px;
+  left: 70%;
+  bottom: calc(15px + var(--sab));
+  min-width: 92px;
 }
 
 body.cam-driver #speed-value {
-  font-size: clamp(26px, 7.4vmin, 44px);
+  font-size: clamp(24px, 6.2vmin, 42px);
+}
+
+body.cam-driver .speed-unit {
+  margin-top: 2px;
+  font-size: clamp(8px, 1.5vmin, 10px);
 }
 
 body.cam-driver .speed-bar {
+  width: clamp(78px, 16vmin, 122px);
+  height: 4px;
   margin-top: 4px;
 }
 
 body.cam-driver #boost-tag {
   top: auto;
-  bottom: -16px;
+  bottom: calc(100% + 4px);
 }
 
 body.cam-driver #toast {
-  top: calc(20% + var(--sat));
+  top: calc(16% + var(--sat));
 }
 
 body.cam-driver #hint-overlay {
-  top: calc(29% + var(--sat));
+  top: calc(24% + var(--sat));
 }
 
 /* -------------------------------------------------------- Portrait block */
@@ -998,6 +1073,19 @@ body.portrait-lock #rotate-overlay {
   .finish-panel {
     gap: 6px;
     padding: 12px 18px;
+  }
+
+  .settings-panel {
+    gap: 6px;
+    padding: 10px 16px;
+  }
+
+  .setting-row {
+    min-height: 28px;
+  }
+
+  .setting-slider {
+    height: 26px;
   }
 }
 

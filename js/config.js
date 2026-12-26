@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 export const CONFIG = {
   physics: {
@@ -10,7 +10,7 @@ export const CONFIG = {
 
   car: {
     // Auto-throttle
-    topSpeed: 36,             // m/s (~130 km/h)
+    topSpeed: 39.6,           // m/s (~143 km/h); v0.3 was 36
     accel: 19,                // m/s^2 at standstill, tapers near top speed
     brakeDecel: 32,           // m/s^2 when braking without steering
     reverseMaxSpeed: 9,       // m/s
@@ -40,9 +40,9 @@ export const CONFIG = {
 
     // Drift mini-boost (reward for a clean drift)
     driftBoostMinTime: 0.55,  // seconds of drift needed to earn the boost
-    driftBoostTime: 0.6,      // boost duration in seconds
-    driftBoostSpeed: 5,       // extra top speed while boosting (m/s)
-    driftBoostAccel: 12,      // extra acceleration while boosting (m/s^2)
+    driftBoostTime: 0.7,      // boost duration in seconds
+    driftBoostSpeed: 11.9,    // extra top speed while boosting (m/s): cap ~30% above topSpeed
+    driftBoostAccel: 14,      // extra acceleration while boosting (m/s^2)
 
     // Walls (slide, never stop dead)
     halfWidth: 0.95,          // collision half-width of the car (m)
@@ -57,7 +57,7 @@ export const CONFIG = {
   camera: {
     fov: 62,
     maxFov: 90,
-    boostFovAdd: 3,
+    boostFovAdd: 7,           // stronger drift-boost FOV kick (v0.3 was 3)
     driftFovAdd: 1.5,
     near: 0.3,
     far: 1600,
@@ -73,12 +73,13 @@ export const CONFIG = {
         distance: 4.15, height: 1.95, lookAhead: 5.4, lookHeight: 0.95,
         fov: 64, fovMax: 88,
       },
-      // Behind the steering wheel. Offsets are in car space (metres).
-      // Horizontal FOV is kept constant across screen shapes so the compact
-      // dashboard/wheel always sits in the middle, clear of the touch controls.
+      // Behind the steering wheel. Offsets are in car space (metres):
+      // full-width dashboard along the bottom, bonnet ahead, low wheel.
+      // Horizontal FOV is kept constant across screen shapes so the cockpit
+      // layout stays stable and clear of the touch controls.
       driver: {
-        eyeY: 1.16, eyeZ: -0.42, lookAhead: 14, lookDrop: 0.22,
-        hFov: 96, hFovSpeedAdd: 8, boostFovAdd: 2.5, driftFovAdd: 1,
+        eyeY: 1.33, eyeZ: -0.58, lookAhead: 14, lookDrop: 0.4,
+        hFov: 96, hFovSpeedAdd: 8, boostFovAdd: 6.5, driftFovAdd: 1,
         yawFollow: 18, fovStiffness: 3.5, shakeScale: 0.28, shakeMax: 0.045,
       },
     },
@@ -93,38 +94,45 @@ export const CONFIG = {
     shakeMax: 0.35,
   },
 
-  // Web Audio synth levels (no audio files).
+  // Web Audio synth levels (no audio files). Sliders scale the music and
+  // effects buses from 0 (off) to 1. Music is balanced to stay clearly
+  // audible at full speed, above the lowered engine, drift and scrape.
   audio: {
     master: 0.85,
-    musicLevel: 0.17,        // music bus stays well below the effects bus
+    musicLevel: 0.5,         // music bus (v0.3 was 0.17)
     sfxLevel: 0.9,
     engineMinHz: 52,
     engineMaxHz: 168,
-    engineGainIdle: 0.032,
-    engineGainMax: 0.1,
-    driftGain: 0.15,
-    scrapeGain: 0.12,
+    engineGainIdle: 0.02,
+    engineGainMax: 0.05,     // v0.3 was 0.1
+    driftGain: 0.075,        // v0.3 was 0.15
+    scrapeGain: 0.06,        // v0.3 was 0.12
     boostGain: 0.24,
     hitGain: 0.22,
     chimeGain: 0.2,
     bpm: 122,
   },
 
-  // Light speed streaks drawn around the screen edges at high speed.
+  // Speed streaks near the screen edges only: a few faint ones near base top
+  // speed, a full burst during drift boost. Never across the road centre/car.
   speedFx: {
-    streakCount: 38,
-    streakMinShare: 0.55,    // share of max speed where streaks start to show
-    streakOpacity: 0.55,
-    streakInner: 0.72,       // band start (share of distance from centre to edge)
-    streakOuter: 1.32,       // wrap-out radius, beyond the screen corner
-    streakLengthMin: 0.10,
-    streakLengthMax: 0.30,
-    streakThickness: 0.0045,
-    streakSpeed: 1.25,       // outward cycles per second at full intensity
+    streakCount: 36,         // total pool; the first streakNormal show at normal speed
+    streakNormal: 7,         // few streaks near base top speed
+    normalMinShare: 0.82,    // share of topSpeed where the first streaks fade in
+    streakOpacity: 0.62,     // boost streak brightness
+    normalOpacity: 0.42,     // normal-speed streak brightness
+    streakInner: 0.86,       // band start (share of distance from centre to edge)
+    streakOuter: 1.18,       // band end (streaks restart past the corner)
+    streakLengthMin: 0.06,   // radial length in half-screen units
+    streakLengthMax: 0.13,
+    streakThickness: 0.0038,
+    streakSpeed: 1.5,        // outward cycles per second
   },
 
   render: {
+    // Graphics quality: Low lowers the pixel ratio, hides scenery and effects.
     maxPixelRatio: 2,
+    lowPixelRatio: 1,
     fogNear: 150,
     fogFar: 620,
     edgeLineWidth: 0.3,
@@ -136,8 +144,8 @@ export const CONFIG = {
     sunElevation: 0.075,
     sunAzimuth: [-0.78, -0.62], // direction of the low sun (x, z)
     // Shortcut guidance (metres / seconds at top speed).
-    shortcutSignLead: 135,    // warning gantry this far before the fork (3.75 s at 36 m/s)
-    shortcutArrowLead: 108,   // road arrows start this far before the fork (3 s)
+    shortcutSignLead: 138,    // warning gantry this far before the fork (3.48 s at 39.6 m/s)
+    shortcutArrowLead: 120,   // road arrows start this far before the fork (3.03 s)
     shortcutArrowEvery: 9,
     shortcutRoadFade: 16,     // metallic road tint fades in/out over this length at the mouths
     shortcutGateInset: 48,    // lit entrance gate sits this far along the shortcut (clear of the main road)
@@ -194,8 +202,11 @@ export const CONFIG = {
     bestLapPrefix: 'wr_best_lap_', // + map id + '_v' + map trackVersion
     carColorKey: 'wr_car_color_v1',
     cameraViewKey: 'wr_camera_view_v1',
-    musicKey: 'wr_music_on_v1',
-    soundKey: 'wr_sound_on_v1',
+    musicVolKey: 'wr_music_vol_v1',
+    sfxVolKey: 'wr_sfx_vol_v1',
+    graphicsKey: 'wr_graphics_v1',
+    legacyMusicKey: 'wr_music_on_v1', // v0.3 on/off toggles, read once to migrate
+    legacySoundKey: 'wr_sound_on_v1',
     hintSeenKey: 'wr_hint_seen_v1',
   },
 };

@@ -48,8 +48,15 @@ export class Hud {
     this.elPauseOverlay = $('pause-overlay');
     this.elHint = $('hint-overlay');
     this.elHintBtn = $('hint-btn');
-    this.elMusicToggle = $('music-toggle');
-    this.elSoundToggle = $('sound-toggle');
+    this.elSettings = $('settings-overlay');
+    this.elMusicVol = $('music-volume');
+    this.elMusicVolVal = $('music-volume-val');
+    this.elSfxVol = $('sfx-volume');
+    this.elSfxVolVal = $('sfx-volume-val');
+    const cameraOpts = $('camera-options');
+    const graphicsOpts = $('graphics-options');
+    this._cameraOpts = cameraOpts ? Array.from(cameraOpts.querySelectorAll('[data-camera]')) : [];
+    this._graphicsOpts = graphicsOpts ? Array.from(graphicsOpts.querySelectorAll('[data-graphics]')) : [];
     this._hintTimer = 0;
 
     // Last values written to the DOM (skip redundant work).
@@ -80,8 +87,37 @@ export class Hud {
     tap(document.getElementById('resume-btn'), () => this.cb.onResume && this.cb.onResume());
     tap(document.getElementById('restart-btn'), () => this.cb.onRestart && this.cb.onRestart());
     tap(document.getElementById('pause-menu-btn'), () => this.cb.onPauseMenu && this.cb.onPauseMenu());
-    tap(this.elMusicToggle, () => this.cb.onMusicToggle && this.cb.onMusicToggle());
-    tap(this.elSoundToggle, () => this.cb.onSoundToggle && this.cb.onSoundToggle());
+    tap(document.getElementById('menu-settings-btn'), () => this.cb.onOpenSettings && this.cb.onOpenSettings());
+    tap(document.getElementById('pause-settings-btn'), () => this.cb.onOpenSettings && this.cb.onOpenSettings());
+    tap(document.getElementById('settings-close-btn'), () => this.cb.onCloseSettings && this.cb.onCloseSettings());
+    const wireSlider = (el, labelEl, cb) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const v = el.value / 100;
+        this._setVolumeLabel(labelEl, v);
+        if (cb) cb(v);
+      });
+      // Arrow keys adjust the slider while it has focus instead of steering.
+      el.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+          e.stopPropagation();
+        }
+      });
+    };
+    wireSlider(this.elMusicVol, this.elMusicVolVal, this.cb.onMusicVolume);
+    wireSlider(this.elSfxVol, this.elSfxVolVal, this.cb.onSfxVolume);
+    this._cameraOpts.forEach((b) => {
+      tap(b, () => {
+        const name = b.getAttribute('data-camera');
+        if (this.cb.onCameraSelect) this.cb.onCameraSelect(name);
+      });
+    });
+    this._graphicsOpts.forEach((b) => {
+      tap(b, () => {
+        const q = b.getAttribute('data-graphics');
+        if (this.cb.onGraphicsSelect) this.cb.onGraphicsSelect(q);
+      });
+    });
     tap(this.elHintBtn, () => {
       this.hideHint();
       if (this.cb.onHintDismiss) this.cb.onHintDismiss();
@@ -252,6 +288,7 @@ export class Hud {
     this.elFinish.classList.add('hidden');
     this.elHud.classList.add('hidden');
     this.hidePause();
+    this.closeSettings();
     this.hideHint();
     document.body.classList.remove('playing');
     this._resetCaches();
@@ -262,6 +299,7 @@ export class Hud {
     this.elFinish.classList.add('hidden');
     this.elHud.classList.remove('hidden');
     this.hidePause();
+    this.closeSettings();
     document.body.classList.add('playing');
     this._resetCaches();
   }
@@ -281,6 +319,7 @@ export class Hud {
       this.elFinishLaps.appendChild(li);
     });
     this.elFinish.classList.remove('hidden');
+    this.closeSettings();
     this.hideHint();
     document.body.classList.remove('playing');
   }
@@ -293,7 +332,41 @@ export class Hud {
 
   hidePause() {
     this.elPauseOverlay.classList.add('hidden');
+    this.closeSettings();
     document.body.classList.remove('paused');
+  }
+
+  // ---- settings panel
+  openSettings() {
+    if (this.elSettings) this.elSettings.classList.remove('hidden');
+  }
+
+  closeSettings() {
+    if (this.elSettings) this.elSettings.classList.add('hidden');
+  }
+
+  _setVolumeLabel(el, v) {
+    if (!el) return;
+    const pct = Math.round(v * 100);
+    el.textContent = pct <= 0 ? 'OFF' : pct + '%';
+  }
+
+  setAudioVolumes(musicVol, sfxVol) {
+    const m = Math.max(0, Math.min(1, musicVol));
+    const s = Math.max(0, Math.min(1, sfxVol));
+    if (this.elMusicVol) this.elMusicVol.value = String(Math.round(m * 100));
+    if (this.elSfxVol) this.elSfxVol.value = String(Math.round(s * 100));
+    this._setVolumeLabel(this.elMusicVolVal, m);
+    this._setVolumeLabel(this.elSfxVolVal, s);
+  }
+
+  setGraphics(q) {
+    const low = q === 'low';
+    this._graphicsOpts.forEach((b) => {
+      const on = (b.getAttribute('data-graphics') === 'low') === low;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   showHint(ms = 14000) {
@@ -314,20 +387,16 @@ export class Hud {
   }
 
   setCameraView(name) {
-    if (!this.elCamera) return;
     const label = name === 'near' ? 'Near' : name === 'driver' ? 'Driver' : 'Far';
-    this.elCamera.setAttribute('aria-label', 'Camera view: ' + label);
-    this.elCamera.title = 'Camera: ' + label + ' (C)';
-  }
-
-  setAudio(musicOn, soundOn) {
-    const set = (el, on) => {
-      if (!el) return;
-      el.classList.toggle('on', !!on);
-      el.setAttribute('aria-pressed', on ? 'true' : 'false');
-    };
-    set(this.elMusicToggle, musicOn);
-    set(this.elSoundToggle, soundOn);
+    if (this.elCamera) {
+      this.elCamera.setAttribute('aria-label', 'Camera view: ' + label);
+      this.elCamera.title = 'Camera: ' + label + ' (C)';
+    }
+    this._cameraOpts.forEach((b) => {
+      const on = b.getAttribute('data-camera') === name;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   _resetCaches() {
