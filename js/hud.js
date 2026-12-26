@@ -59,6 +59,37 @@ export class Hud {
     this._graphicsOpts = graphicsOpts ? Array.from(graphicsOpts.querySelectorAll('[data-graphics]')) : [];
     this._hintTimer = 0;
 
+    // v0.5 online + health elements
+    this.elPos = $('pos-label');
+    this.elHealthRow = $('health-row');
+    this.elHealthLabel = $('health-label');
+    this.elHealthFill = $('health-fill');
+    this.elMpNote = $('mp-note');
+    this.elCountdown = $('countdown');
+    this.elMenuMsg = $('menu-msg');
+    this.elNick = $('nickname-input');
+    this.elJoin = $('join-overlay');
+    this.elJoinCode = $('join-code');
+    this.elJoinStatus = $('join-status');
+    this.elLobby = $('lobby-overlay');
+    this.elLobbyBanner = $('lobby-banner');
+    this.elLobbyCode = $('lobby-code');
+    this.elLobbyPlayers = $('lobby-players');
+    this.elLobbySwatches = $('lobby-swatches');
+    this.elLobbyColourName = $('lobby-colour-name');
+    this.elLobbyHint = $('lobby-hint');
+    this.elLobbyReady = $('lobby-ready-btn');
+    this.elLobbyStart = $('lobby-start-btn');
+    this.elLobbyLeave = $('lobby-leave-btn');
+    this.elMpResults = $('mp-results-overlay');
+    this.elMpResultsList = $('mp-results-list');
+    this.elMpResultsSub = $('mp-results-sub');
+    this.elMpRematch = $('mp-rematch-btn');
+    this.elPauseTitle = $('pause-title');
+    this.elRestartBtn = $('restart-btn');
+    this.elPauseMenuBtn = $('pause-menu-btn');
+    this.elLeaveRace = $('leave-race-btn');
+
     // Last values written to the DOM (skip redundant work).
     this._lap = '';
     this._timer = '';
@@ -68,10 +99,36 @@ export class Hud {
     this._boost = false;
     this._fill = -1;
     this._minimapFrame = 0;
+    this._pos = '';
+    this._healthKey = '';
+    this._mpNote = '';
+    this._countdownText = '';
+    this._countdownShown = false;
+    this._lobbyKey = '';
+    this._lobbySwatchKey = '';
 
     this._setupSwatches();
+    this._setupLobbySwatches();
     this._setupMinimap();
     this._setupButtons();
+  }
+
+  _setupLobbySwatches() {
+    this.lobbySwatches = [];
+    CONFIG.carColors.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lobby-swatch';
+      b.style.setProperty('--swatch', hex(c.body));
+      b.title = c.name;
+      b.setAttribute('aria-label', c.name);
+      b.addEventListener('click', () => {
+        if (b.disabled || b.classList.contains('taken')) return;
+        if (this.cb.onLobbyColour) this.cb.onLobbyColour(i);
+      });
+      if (this.elLobbySwatches) this.elLobbySwatches.appendChild(b);
+      this.lobbySwatches.push(b);
+    });
   }
 
   _setupButtons() {
@@ -122,6 +179,41 @@ export class Hud {
       this.hideHint();
       if (this.cb.onHintDismiss) this.cb.onHintDismiss();
     });
+
+    // Online buttons (v0.5)
+    tap(document.getElementById('host-btn'), () => this.cb.onHost && this.cb.onHost());
+    tap(document.getElementById('join-btn'), () => this.cb.onJoin && this.cb.onJoin());
+    tap(document.getElementById('join-go-btn'), () => this.cb.onJoinGo && this.cb.onJoinGo());
+    tap(document.getElementById('join-back-btn'), () => this.cb.onJoinBack && this.cb.onJoinBack());
+    tap(this.elLobbyReady, () => this.cb.onLobbyReady && this.cb.onLobbyReady());
+    tap(this.elLobbyStart, () => this.cb.onLobbyStart && this.cb.onLobbyStart());
+    tap(this.elLobbyLeave, () => this.cb.onLobbyLeave && this.cb.onLobbyLeave());
+    tap(this.elMpRematch, () => this.cb.onRematch && this.cb.onRematch());
+    tap(document.getElementById('mp-results-leave-btn'), () => this.cb.onResultsLeave && this.cb.onResultsLeave());
+    tap(this.elLeaveRace, () => this.cb.onLeaveRace && this.cb.onLeaveRace());
+
+    if (this.elNick) {
+      this.elNick.addEventListener('input', () => {
+        if (this.cb.onNickname) this.cb.onNickname(this.elNick.value);
+      });
+      this.elNick.addEventListener('blur', () => {
+        if (this.cb.onNickname) this.cb.onNickname(this.elNick.value);
+        if (this.cb.onNicknameCommitted) this.cb.onNicknameCommitted();
+      });
+    }
+    if (this.elJoinCode) {
+      this.elJoinCode.addEventListener('input', () => {
+        const clean = this.elJoinCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CONFIG.multiplayer.codeLength);
+        if (clean !== this.elJoinCode.value) this.elJoinCode.value = clean;
+      });
+      this.elJoinCode.addEventListener('keydown', (e) => {
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.cb.onJoinGo) this.cb.onJoinGo();
+        }
+      });
+    }
   }
 
   setVersion(version) {
@@ -287,6 +379,11 @@ export class Hud {
     this.elStart.classList.remove('hidden');
     this.elFinish.classList.add('hidden');
     this.elHud.classList.add('hidden');
+    if (this.elJoin) this.elJoin.classList.add('hidden');
+    if (this.elLobby) this.elLobby.classList.add('hidden');
+    if (this.elMpResults) this.elMpResults.classList.add('hidden');
+    this.setCountdown('', false, false);
+    this.setMpNote('');
     this.hidePause();
     this.closeSettings();
     this.hideHint();
@@ -298,10 +395,26 @@ export class Hud {
     this.elStart.classList.add('hidden');
     this.elFinish.classList.add('hidden');
     this.elHud.classList.remove('hidden');
+    if (this.elJoin) this.elJoin.classList.add('hidden');
+    if (this.elLobby) this.elLobby.classList.add('hidden');
+    if (this.elMpResults) this.elMpResults.classList.add('hidden');
+    if (this.elHealthRow) this.elHealthRow.classList.add('hidden');
+    if (this.elPos) this.elPos.classList.add('hidden');
+    this.setCountdown('', false, false);
+    this.setMpNote('');
     this.hidePause();
     this.closeSettings();
     document.body.classList.add('playing');
     this._resetCaches();
+  }
+
+  // Online race HUD: health bar and position label shown, overlays hidden.
+  showMpRace() {
+    this.showRace();
+    if (this.elHealthRow) this.elHealthRow.classList.remove('hidden');
+    if (this.elPos) this.elPos.classList.remove('hidden');
+    this._healthKey = '';
+    this._pos = '';
   }
 
   showFinish(total, raceBest, laps, allTimeBest) {
@@ -324,8 +437,14 @@ export class Hud {
     document.body.classList.remove('playing');
   }
 
-  showPause() {
+  // Solo pause freezes the race; online "pause" only opens a menu (race goes on):
+  // Resume, Settings, Leave race. No Restart and no Menu in online play.
+  showPause(mp = false) {
     this.hideHint();
+    if (this.elPauseTitle) this.elPauseTitle.textContent = mp ? 'RACE MENU' : 'PAUSED';
+    if (this.elRestartBtn) this.elRestartBtn.classList.toggle('hidden', mp);
+    if (this.elPauseMenuBtn) this.elPauseMenuBtn.classList.toggle('hidden', mp);
+    if (this.elLeaveRace) this.elLeaveRace.classList.toggle('hidden', !mp);
     this.elPauseOverlay.classList.remove('hidden');
     document.body.classList.add('paused');
   }
@@ -334,6 +453,305 @@ export class Hud {
     this.elPauseOverlay.classList.add('hidden');
     this.closeSettings();
     document.body.classList.remove('paused');
+  }
+
+  // ------------------------------------------------------ online (v0.5)
+
+  setNickname(name) {
+    if (this.elNick && this.elNick.value !== name) this.elNick.value = name;
+  }
+
+  getNickname() {
+    return this.elNick ? this.elNick.value : '';
+  }
+
+  setMenuMessage(text) {
+    if (!this.elMenuMsg) return;
+    const msg = text || '';
+    this.elMenuMsg.textContent = msg;
+    this.elMenuMsg.classList.toggle('hidden', !msg);
+  }
+
+  showJoin() {
+    if (!this.elJoin) return;
+    this.setJoinStatus('', '');
+    if (this.elJoinCode) this.elJoinCode.value = '';
+    this.elJoin.classList.remove('hidden');
+    if (this.elJoinCode) {
+      try { this.elJoinCode.focus(); } catch (err) { /* ignore */ }
+    }
+  }
+
+  hideJoin() {
+    if (this.elJoin) this.elJoin.classList.add('hidden');
+  }
+
+  setJoinStatus(text, kind = '') {
+    if (!this.elJoinStatus) return;
+    this.elJoinStatus.textContent = text || '';
+    this.elJoinStatus.className = 'join-status' + (kind ? ' ' + kind : '');
+  }
+
+  _lobbyPad(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  // Renders the online lobby (host and guests share this view).
+  showLobby(state) {
+    if (!this.elLobby || !state) return;
+    this.elStart.classList.add('hidden');
+    this.elFinish.classList.add('hidden');
+    this.elHud.classList.add('hidden');
+    this.hideJoin();
+    if (this.elMpResults) this.elMpResults.classList.add('hidden');
+    this.elLobby.classList.remove('hidden');
+    document.body.classList.remove('playing');
+
+    const maxPlayers = state.maxPlayers || CONFIG.multiplayer.maxPlayers;
+    const selfNum = state.selfNum;
+    const isHost = !!state.isHost;
+    const players = state.players || [];
+    let me = null;
+    for (let i = 0; i < players.length; i++) if (players[i].num === selfNum) me = players[i];
+    const waiting = !!(me && me.waiting) || !!state.waiting;
+
+    if (this.elLobbyCode) {
+      const code = state.code || '----';
+      if (this.elLobbyCode.textContent !== code) this.elLobbyCode.textContent = code;
+    }
+
+    // Banner: waiting guests and race in progress.
+    if (this.elLobbyBanner) {
+      let banner = '';
+      if (waiting) banner = 'RACE IN PROGRESS — YOU WILL JOIN THE NEXT RACE';
+      else if (state.phase && state.phase !== 'lobby' && !isHost) banner = 'RACE IN PROGRESS';
+      this.elLobbyBanner.textContent = banner;
+      this.elLobbyBanner.classList.toggle('hidden', !banner);
+    }
+
+    // Player rows + empty slots.
+    let key = state.phase + '|' + waiting + '|' + maxPlayers + '|' + selfNum;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      key += '|' + p.num + ',' + p.name + ',' + p.colour + ',' + (p.ready ? 1 : 0) + ',' + p.ping + ',' + (p.waiting ? 1 : 0) + ',' + (p.isHost ? 1 : 0);
+    }
+    if (key !== this._lobbyKey) {
+      this._lobbyKey = key;
+      const list = this.elLobbyPlayers;
+      if (list) {
+        list.textContent = '';
+        for (let i = 0; i < players.length; i++) {
+          const p = players[i];
+          const li = document.createElement('li');
+          li.className = 'lobby-row' + (p.num === selfNum ? ' you' : '');
+          const dot = document.createElement('span');
+          dot.className = 'lobby-dot';
+          const col = CONFIG.carColors[p.colour] || CONFIG.carColors[0];
+          dot.style.setProperty('--dot', hex(col.body));
+          li.appendChild(dot);
+          const nm = document.createElement('span');
+          nm.className = 'lobby-name';
+          nm.textContent = p.name + (p.num === selfNum ? ' (YOU)' : '') + (p.isHost ? ' · HOST' : '');
+          li.appendChild(nm);
+          const tag = document.createElement('span');
+          if (p.waiting) {
+            tag.className = 'lobby-tag wait';
+            tag.textContent = 'NEXT RACE';
+          } else if (p.ready) {
+            tag.className = 'lobby-tag ready';
+            tag.textContent = 'READY';
+          } else if (p.isHost) {
+            tag.className = 'lobby-tag notready';
+            tag.textContent = 'HOST';
+          } else {
+            tag.className = 'lobby-tag notready';
+            tag.textContent = 'NOT READY';
+          }
+          li.appendChild(tag);
+          const ping = document.createElement('span');
+          ping.className = 'lobby-ping';
+          ping.textContent = p.num === selfNum ? '' : (p.ping > 0 ? p.ping + ' ms' : '—');
+          li.appendChild(ping);
+          list.appendChild(li);
+        }
+        for (let i = players.length; i < maxPlayers; i++) {
+          const li = document.createElement('li');
+          li.className = 'lobby-row empty';
+          const nm = document.createElement('span');
+          nm.className = 'lobby-name';
+          nm.textContent = 'EMPTY SLOT — SHARE THE CODE';
+          li.appendChild(nm);
+          list.appendChild(li);
+        }
+      }
+    }
+
+    // Colour picker: own colour selected, colours taken by others disabled.
+    const myColour = me ? me.colour : 0;
+    const taken = {};
+    for (let i = 0; i < players.length; i++) {
+      if (players[i].num !== selfNum) taken[players[i].colour] = true;
+    }
+    const swKey = myColour + '|' + JSON.stringify(taken) + '|' + waiting;
+    if (swKey !== this._lobbySwatchKey) {
+      this._lobbySwatchKey = swKey;
+      for (let i = 0; i < this.lobbySwatches.length; i++) {
+        const b = this.lobbySwatches[i];
+        const isTaken = !!taken[i];
+        b.classList.toggle('selected', i === myColour);
+        b.classList.toggle('taken', isTaken);
+        b.disabled = isTaken || waiting;
+        b.setAttribute('aria-pressed', i === myColour ? 'true' : 'false');
+      }
+      if (this.elLobbyColourName) {
+        this.elLobbyColourName.textContent = (CONFIG.carColors[myColour] || CONFIG.carColors[0]).name;
+      }
+    }
+
+    // Buttons and hint.
+    let hint = '';
+    let warn = false;
+    if (isHost) {
+      if (this.elLobbyReady) this.elLobbyReady.classList.add('hidden');
+      if (this.elLobbyStart) {
+        this.elLobbyStart.classList.remove('hidden');
+        this.elLobbyStart.disabled = !state.canStart;
+        this.elLobbyStart.classList.toggle('off', !state.canStart);
+      }
+      if (players.length < 2) {
+        hint = 'Waiting for at least 2 players — friends tap JOIN and enter code ' + (state.code || '');
+        warn = true;
+      } else if (!state.canStart) {
+        hint = 'Everyone needs to tap READY before the race can start';
+        warn = true;
+      } else {
+        hint = "All ready — you're the host, start the race!";
+      }
+    } else {
+      if (this.elLobbyStart) this.elLobbyStart.classList.add('hidden');
+      if (this.elLobbyReady) {
+        this.elLobbyReady.classList.toggle('hidden', waiting);
+        this.elLobbyReady.textContent = (me && me.ready) ? 'CANCEL READY' : 'READY';
+        this.elLobbyReady.classList.toggle('off', !!(me && me.ready));
+      }
+      if (waiting) {
+        hint = 'Waiting for the current race to finish…';
+      } else if (me && me.ready) {
+        hint = 'Ready — waiting for the host to start';
+      } else {
+        hint = 'Pick a free colour and tap READY';
+      }
+    }
+    if (this.elLobbyHint) {
+      this.elLobbyHint.textContent = hint;
+      this.elLobbyHint.classList.toggle('warn', warn);
+    }
+  }
+
+  hideLobby() {
+    if (this.elLobby) this.elLobby.classList.add('hidden');
+    this._lobbyKey = '';
+    this._lobbySwatchKey = '';
+  }
+
+  _ordinal(n) {
+    const v = n | 0;
+    const suf = v === 1 ? 'st' : v === 2 ? 'nd' : v === 3 ? 'rd' : 'th';
+    return v + suf;
+  }
+
+  setPos(place, total) {
+    if (!this.elPos) return;
+    let text = '';
+    if (place >= 1 && total >= 1) text = this._ordinal(place) + '/' + total;
+    if (text === this._pos) return;
+    this._pos = text;
+    this.elPos.textContent = text;
+    this.elPos.classList.toggle('hidden', !text);
+  }
+
+  setMpNote(text) {
+    if (!this.elMpNote) return;
+    const msg = text || '';
+    if (msg === this._mpNote) return;
+    this._mpNote = msg;
+    this.elMpNote.textContent = msg;
+    this.elMpNote.classList.toggle('hidden', !msg);
+  }
+
+  // text '' hides; otherwise shows the big countdown (3 / 2 / 1 / GO!).
+  setCountdown(text, go = false, show = true) {
+    if (!this.elCountdown) return;
+    const visible = !!show && !!text;
+    if (!visible) {
+      if (this._countdownShown) {
+        this.elCountdown.classList.add('hidden');
+        this._countdownShown = false;
+      }
+      this._countdownText = '';
+      return;
+    }
+    if (text !== this._countdownText || !this._countdownShown) {
+      this._countdownText = text;
+      this._countdownShown = true;
+      this.elCountdown.classList.add('hidden');
+      this.elCountdown.textContent = text;
+      this.elCountdown.classList.toggle('go', !!go);
+      void this.elCountdown.offsetWidth; // restart the pop animation
+      this.elCountdown.classList.remove('hidden');
+    } else {
+      this.elCountdown.classList.toggle('go', !!go);
+    }
+  }
+
+  // Online results: results = [{ num, name, colour, place, finished, totalTime }]
+  showMpResults(results, selfNum, isHost, subText) {
+    if (!this.elMpResults) return;
+    this.hideLobby();
+    this.hideJoin();
+    this.elFinish.classList.add('hidden');
+    this.elHud.classList.add('hidden');
+    this.hidePause();
+    this.closeSettings();
+    this.setCountdown('', false, false);
+    document.body.classList.remove('playing');
+
+    if (this.elMpResultsList) {
+      this.elMpResultsList.textContent = '';
+      (results || []).forEach((r, i) => {
+        const li = document.createElement('li');
+        li.className = 'mp-result' + (r.num === selfNum ? ' you' : '') + (r.place === 1 ? ' first' : '') + (r.finished ? '' : ' dnf');
+        const place = document.createElement('span');
+        place.className = 'mp-place';
+        place.textContent = this._ordinal(r.place || i + 1);
+        li.appendChild(place);
+        const dot = document.createElement('span');
+        dot.className = 'lobby-dot';
+        const col = CONFIG.carColors[r.colour] || CONFIG.carColors[0];
+        dot.style.setProperty('--dot', hex(col.body));
+        li.appendChild(dot);
+        const name = document.createElement('span');
+        name.className = 'mp-name';
+        name.textContent = r.name + (r.num === selfNum ? ' (YOU)' : '');
+        li.appendChild(name);
+        const time = document.createElement('span');
+        time.className = 'mp-time';
+        time.textContent = r.finished ? formatTime(r.totalTime) : 'DNF';
+        li.appendChild(time);
+        this.elMpResultsList.appendChild(li);
+      });
+    }
+    if (this.elMpResultsSub) {
+      this.elMpResultsSub.textContent = subText || (isHost
+        ? 'Rematch returns everyone to the lobby.'
+        : 'Waiting for the host to start a rematch…');
+    }
+    if (this.elMpRematch) this.elMpRematch.classList.toggle('hidden', !isHost);
+    this.elMpResults.classList.remove('hidden');
+  }
+
+  hideMpResults() {
+    if (this.elMpResults) this.elMpResults.classList.add('hidden');
   }
 
   // ---- settings panel
@@ -468,7 +886,41 @@ export class Hud {
       this.elBoost.classList.toggle('on', info.boosting);
     }
 
+    if (info.mp) this._updateHealth(info);
+
     this._drawMinimap(info.x, info.z, info.yaw);
+  }
+
+  _updateHealth(info) {
+    if (!this.elHealthRow) return;
+    const H = CONFIG.multiplayer.health;
+    const max = info.maxHealth || H.max;
+    const hp = Math.max(0, Math.min(max, info.health != null ? info.health : max));
+    const wrecked = !!info.wrecked;
+    const protect = !wrecked && info.protected && info.protectTimer > 0;
+    let label;
+    let rowCls = 'health-row';
+    if (wrecked) {
+      label = 'WRECKED ' + Math.max(0, Math.ceil(info.respawnTimer || 0)) + 's';
+      rowCls += ' wrecked low';
+    } else if (protect) {
+      label = 'SHIELD ' + Math.ceil(info.protectTimer) + 's';
+      rowCls += ' safe';
+    } else {
+      label = 'HEALTH ' + Math.round(hp);
+      if (hp < H.low) rowCls += ' low';
+    }
+    const fillCls = hp < H.low ? 'low' : hp < max * 0.6 ? 'mid' : '';
+    const pct = Math.round((hp / max) * 100);
+    const key = label + '|' + rowCls + '|' + fillCls + '|' + pct;
+    if (key === this._healthKey) return;
+    this._healthKey = key;
+    this.elHealthRow.className = rowCls;
+    if (this.elHealthLabel) this.elHealthLabel.textContent = label;
+    if (this.elHealthFill) {
+      this.elHealthFill.style.width = pct + '%';
+      this.elHealthFill.className = fillCls;
+    }
   }
 }
 

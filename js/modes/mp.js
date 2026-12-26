@@ -1,0 +1,1083 @@
+// Wreck Rush — online multiplayer session (v0.5).
+//
+// Host star: up to 4 phones; the host decides the lobby, countdown, positions
+// and results, and relays car states. Each phone decides its own car's
+// movement, health and whether it was hit. Guests keep a clock estimate of
+// the host for the synced countdown. Pure logic: the transport is injected
+// (js/net.js on phones, a fake network in the Node simulation test).
+
+import { CONFIG, VERSION } from '../config.js';
+import { RemoteTrack, decodeState, encodeState, packFlags, FLAG } from './mp-rules.js';
+
+function clonePlayer(p) {
+  return {
+    num: p.num, name: p.name, colour: p.colour, ready: !!p.ready,
+    ping: p.ping | 0, isHost: !!p.isHost, waiting: !!p.waiting,
+  };
+}
+
+export function sanitizeCode(raw) {
+  return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function sanitizeName(raw, fallback = 'Racer') {
+  const s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 10).trim();
+  return s || fallback;
+}
+
+export function sanitizeColour(v, count = CONFIG.carColors.length) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n < count ? n : 0;
+}
+
+export function generateCode(len, alphabet, rand) {
+  const cfg = CONFIG.multiplayer;
+  const n = len || cfg.codeLength;
+  const chars = alphabet || cfg.codeAlphabet;
+  const r = rand || Math.random;
+  let code = '';
+  for (let i = 0; i < n; i++) code += chars[Math.floor(r() * chars.length) % chars.length];
+  return code;
+}
+
+// Small reliable bump report: closing speed + the sender's role in the hit.
+function cleanBumpInfo(msg) {
+  if (!msg || typeof msg !== 'object') return null;
+  const closing = Number(msg.closing);
+  if (!Number.isFinite(closing) || closing <= 0) return null;
+  const role = msg.role === 'rammer' || msg.role === 'victim' || msg.role === 'headon'
+    ? msg.role : '';
+  return { closing: Math.min(closing, 100), role };
+}
+
+export class MpSession {
+  constructor(opts = {}) {
+    this.role = opts.role === 'guest' ? 'guest' : 'host';
+    this.net = opts.net || null;
+    this.now = opts.now || (() => Date.now());
+    this.cfg = opts.cfg || CONFIG.multiplayer;
+    this.version = opts.version || VERSION;
+    this.colourCount = opts.colourCount || CONFIG.carColors.length;
+    this.track = opts.track || null;
+
+    this.selfNum = this.role === 'host' ? 0 : -1;
+    this.code = '';
+    this.phase = this.role === 'host' ? 'lobby' : 'joining';
+    this.players = [];
+    this.race = null;
+    this.link = null;          // guest: link to host
+    this.pending = new Set();  // host: connections that have not said hello yet
+    this.waiting = false;      // guest: joined mid-race, waiting in the lobby
+    this.closed = false;
+    this.tracks = new Map();   // remote num -> RemoteTrack
+    this.standings = null;
+    this.place = 0;
+    this.clockOffset = 0;      // guest: hostTime ~= localTime + clockOffset
+    this._seq = 0;
+    this._finishSent = false;
+    this._hostSeen = this.now();
+    this._lastPing = 0;
+    this._lastRoster = 0;
+    this._lastStandings = 0;
+    this._nextSync = 0;
+    this._syncBurst = 3;
+    this._clockRtt = Infinity;
+    this._clockAt = -1e9;
+    this._joinDeadline = 0;
+    this._hostPhase = 'lobby';
+
+    // Callbacks (assigned by main.js / the simulation):
+    this.onHostReady = null;
+    this.onError = null;
+    this.onLobby = null;
+    this.onStart = null;
+    this.onStandings = null;
+    this.onFinisher = null;
+    this.onRemovePlayer = null;
+    this.onRemoteBump = null;
+    this.onResults = null;
+    this.onClosed = null;
+  }
+
+  _emit(name, a, b) {
+    const fn = this[name];
+    if (fn) fn(a, b);
+  }
+
+  _player(num) {
+    for (let i = 0; i < this.players.length; i++) {
+      if (this.players[i].num === num) return this.players[i];
+    }
+    return null;
+  }
+
+  _mkPlayer(num, name, colour, isHost) {
+    return {
+      num, name, colour, ready: false, ping: 0, isHost: !!isHost, waiting: false,
+      link: null, lastSeen: this.now(), state: null, track: null,
+    };
+  }
+
+  _colourFree(colour, exceptNum) {
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (p.num !== exceptNum && p.colour === colour) return false;
+    }
+    return true;
+  }
+
+  // =================================================================== host
+
+  host(code, profile = {}) {
+    this.role = 'host';
+    this.selfNum = 0;
+    this.code = code;
+    this.phase = 'lobby';
+    this.closed = false;
+    this.profile = { name: sanitizeName(profile.name), colour: sanitizeColour(profile.colour) };
+    const me = this._mkPlayer(0, this.profile.name, this.profile.colour, true);
+    me.lastSeen = this.now();
+    this.players = [me];
+    this.race = null;
+    this._lastPing = this.now();
+    this._lastRoster = this.now();
+
+    const onError = (err) => this._emit('onError', err);
+    this._room = this.net.host(code, {
+      onReady: () => {
+        if (this.closed) return;
+        this._emit('onHostReady', { code: this.code, state: this._lobbyState() });
+        this._broadcastRoster();
+      },
+      onGuest: (link) => this._onGuestLink(link),
+      onError,
+    });
+    return this;
+  }
+
+  _canStart() {
+    if (this.phase !== 'lobby' || this.players.length < 2) return false;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (p.isHost) continue; // the host starts the race; every guest must be ready
+      if (p.waiting || !p.ready) return false;
+    }
+    return true;
+  }
+
+  _lobbyState() {
+    return {
+      code: this.code,
+      phase: this.phase,
+      selfNum: this.role === 'host' ? 0 : this.selfNum,
+      isHost: this.role === 'host',
+      waiting: false,
+      players: this.players.map(clonePlayer),
+      canStart: this._canStart(),
+      minPlayers: 2,
+      maxPlayers: this.cfg.maxPlayers,
+    };
+  }
+
+  _onGuestLink(link) {
+    if (this.closed) { link.close(); return; }
+    link.num = null;
+    link.lastSeen = this.now();
+    this.pending.add(link);
+    link.onMessage = (msg) => this._onHostMessage(link, msg);
+    link.onFast = (msg) => this._onHostFast(link, msg);
+    link.onClose = () => {
+      this.pending.delete(link);
+      if (link.num != null) this._removePlayer(link.num, 'left', 'left');
+    };
+  }
+
+  _acceptGuest(link, msg) {
+    const now = this.now();
+    if (msg.version !== this.version) {
+      link.send({ t: 'reject', reason: 'version', hostVersion: this.version, yourVersion: msg.version || '?' });
+      this.pending.delete(link);
+      this._closeSoon(link);
+      return;
+    }
+    if (this.players.length >= this.cfg.maxPlayers) {
+      link.send({ t: 'reject', reason: 'full', max: this.cfg.maxPlayers });
+      this.pending.delete(link);
+      this._closeSoon(link);
+      return;
+    }
+    let num = -1;
+    for (let i = 1; i < this.cfg.maxPlayers; i++) {
+      if (!this._player(i)) { num = i; break; }
+    }
+    if (num < 0) {
+      link.send({ t: 'reject', reason: 'full', max: this.cfg.maxPlayers });
+      this.pending.delete(link);
+      this._closeSoon(link);
+      return;
+    }
+    this.pending.delete(link);
+    let colour = sanitizeColour(msg.colour, this.colourCount);
+    if (!this._colourFree(colour, num)) {
+      for (let i = 0; i < this.colourCount; i++) {
+        if (this._colourFree(i, num)) { colour = i; break; }
+      }
+    }
+    const p = this._mkPlayer(num, sanitizeName(msg.name), colour, false);
+    p.link = link;
+    p.waiting = this.phase !== 'lobby';
+    p.lastSeen = now;
+    p.track = new RemoteTrack();
+    link.num = num;
+    this.players.push(p);
+    this.players.sort((a, b) => a.num - b.num);
+
+    link.send({
+      t: 'welcome', num, code: this.code, hostNum: 0, version: this.version,
+      waiting: p.waiting, state: this._lobbyState(),
+    });
+    if (this.phase === 'lobby') this._broadcastRoster();
+    else this._sendLobbyToWaiting();
+  }
+
+  _onHostMessage(link, msg) {
+    if (this.closed || !msg || typeof msg !== 'object') return;
+    const now = this.now();
+    link.lastSeen = now;
+    if (link.num == null) {
+      if (msg.t === 'hello') this._acceptGuest(link, msg);
+      return;
+    }
+    const p = this._player(link.num);
+    if (!p) return;
+    p.lastSeen = now;
+    switch (msg.t) {
+      case 'pick': {
+        if (msg.name != null) p.name = sanitizeName(msg.name, p.name);
+        if (msg.colour != null) {
+          const c = sanitizeColour(msg.colour, this.colourCount);
+          if (this._colourFree(c, p.num)) p.colour = c;
+        }
+        if (this.phase === 'lobby') {
+          if (msg.ready != null) p.ready = !!msg.ready;
+          this._broadcastRoster();
+        } else {
+          p.ready = false;
+          if (p.waiting) this._sendLobbyToWaiting();
+        }
+        break;
+      }
+      case 'sync':
+        link.send({ t: 'syncAck', t0: msg.t0, th: this.now() });
+        break;
+      case 'pong':
+        if (msg.ts != null) p.ping = Math.max(0, Math.round(now - msg.ts));
+        break;
+      case 'finished':
+        if (this.phase === 'race' && this.race) {
+          this._recordFinish(p.num, Number(msg.totalTime) || 0, Array.isArray(msg.lapTimes) ? msg.lapTimes : []);
+        }
+        break;
+      case 'leave':
+        this._removePlayer(p.num, 'left', 'left');
+        break;
+      case 'bump': {
+        if (this.phase !== 'race' || !this.race) break;
+        const info = cleanBumpInfo(msg);
+        const target = Number(msg.target);
+        if (!info || !Number.isInteger(target) || target === p.num) break;
+        if (this.race.nums.indexOf(p.num) < 0 || this.race.nums.indexOf(target) < 0) break;
+        if (target === 0) {
+          this._emit('onRemoteBump', { from: p.num, ...info });
+        } else {
+          const q = this._player(target);
+          if (q && q.link) q.link.send({ t: 'bump', from: p.num, ...info });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _onHostFast(link, msg) {
+    if (this.closed || link.num == null) return;
+    const now = this.now();
+    link.lastSeen = now;
+    if ((this.phase !== 'race' && this.phase !== 'countdown') || !this.race || !Array.isArray(msg) || msg.length < 12) return;
+    const num = link.num;
+    const p = this._player(num);
+    if (!p || this.race.nums.indexOf(num) < 0) return;
+    p.lastSeen = now; // fast car states also keep a guest alive
+    const arr = msg.slice();
+    arr[0] = num;
+    const snap = decodeState(arr);
+    if (p.track.push(snap, now)) p.state = snap;
+    this._relayState(arr, num);
+  }
+
+  hostPick(pick = {}) {
+    if (this.role !== 'host' || this.closed) return;
+    const p = this._player(0);
+    if (!p) return;
+    if (pick.name != null) p.name = sanitizeName(pick.name, p.name);
+    if (pick.colour != null) {
+      const c = sanitizeColour(pick.colour, this.colourCount);
+      if (this._colourFree(c, 0)) p.colour = c;
+    }
+    if (this.phase === 'lobby') {
+      if (pick.ready != null) p.ready = !!pick.ready;
+      this._broadcastRoster();
+    }
+  }
+
+  hostStart() {
+    if (this.role !== 'host' || this.closed || !this._canStart()) return false;
+    const active = this.players.slice().sort((a, b) => a.num - b.num);
+    const lead = this.cfg.countdownLeadMs || 0;
+    const startAt = this.now() + lead + this.cfg.countdown * 1000;
+    const players = active.map((p, i) => ({ num: p.num, name: p.name, colour: p.colour, grid: i }));
+    this.phase = 'countdown';
+    this.race = {
+      nums: players.map((p) => p.num),
+      players,
+      startAt,
+      endAt: null,
+      finishers: [],
+      over: false,
+      results: null,
+    };
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      p.ready = false;
+      if (p.track) p.track.reset();
+      p.state = null;
+    }
+    const msg = { t: 'start', at: startAt, players };
+    for (let i = 0; i < active.length; i++) {
+      const link = active[i].link;
+      if (link) link.send(msg);
+    }
+    this._lastStandings = 0;
+    this._emit('onStart', { atLocal: startAt, players, selfNum: 0 });
+    return true;
+  }
+
+  _broadcastRoster() {
+    if (this.role !== 'host' || this.closed) return;
+    if (this.phase === 'lobby') {
+      const state = this._lobbyState();
+      const msg = { t: 'lobby', state };
+      for (let i = 0; i < this.players.length; i++) {
+        const link = this.players[i].link;
+        if (link) link.send(msg);
+      }
+      this._lastRoster = this.now();
+      this._emit('onLobby', state);
+    } else {
+      this._sendLobbyToWaiting();
+    }
+  }
+
+  _sendLobbyToWaiting() {
+    if (this.role !== 'host' || this.closed) return;
+    let sent = false;
+    let state = null;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (!p.waiting || !p.link) continue;
+      if (!state) state = this._lobbyState();
+      p.link.send({ t: 'lobby', state });
+      sent = true;
+    }
+    return sent;
+  }
+
+  _relayState(arr, exceptNum) {
+    const race = this.race;
+    if (!race) return;
+    for (let i = 0; i < race.nums.length; i++) {
+      const n = race.nums[i];
+      if (n === 0 || n === exceptNum) continue;
+      const p = this._player(n);
+      if (p && p.link) p.link.sendFast(arr);
+    }
+  }
+
+  // Called by the local game loop at stateHz with local car state fields.
+  sendLocalState(st) {
+    if (this.closed || (this.phase !== 'race' && this.phase !== 'countdown')) return;
+    this._seq = (this._seq + 1) | 0;
+    const snap = {
+      x: st.x, z: st.z, yaw: st.yaw, speed: st.speed, steer: st.steer, slip: st.slip,
+      flags: packFlags(st), health: st.health, s: st.s, lapsDone: st.lapsDone,
+    };
+    const arr = encodeState(this.selfNum, this._seq, snap);
+    if (this.role === 'host') {
+      const me = this._player(0);
+      if (me) me.state = snap;
+      this._relayState(arr, 0);
+    } else if (this.link) {
+      this.link.sendFast(arr);
+    }
+  }
+
+  // Reliable report after a damaging local bump so the other phone can take
+  // its own side of the damage even if its view of the contact missed it.
+  sendBump(targetNum, info) {
+    if (this.closed || this.phase !== 'race') return false;
+    const target = Number(targetNum);
+    const clean = cleanBumpInfo(info);
+    if (!clean || !Number.isInteger(target) || target === this.selfNum) return false;
+    if (this.role === 'host') {
+      const q = this._player(target);
+      if (!q || !q.link) return false;
+      q.link.send({ t: 'bump', from: 0, ...clean });
+      return true;
+    }
+    if (!this.link) return false;
+    this.link.send({ t: 'bump', target, ...clean });
+    return true;
+  }
+
+  localFinished(totalTime, lapTimes) {
+    if (this.closed) return;
+    if (this.role === 'host') {
+      this._recordFinish(0, totalTime, lapTimes || []);
+    } else if (this.phase === 'race' && !this._finishSent && this.link) {
+      this._finishSent = true;
+      this.link.send({ t: 'finished', totalTime, lapTimes: lapTimes || [] });
+    }
+  }
+
+  _recordFinish(num, totalTime, lapTimes) {
+    const race = this.race;
+    if (!race || race.over || race.nums.indexOf(num) < 0) return;
+    let p = this._player(num);
+    if (!p) return;
+    for (let i = 0; i < race.finishers.length; i++) {
+      if (race.finishers[i].num === num) return;
+    }
+    const place = race.finishers.length + 1;
+    race.finishers.push({ num, place, totalTime, lapTimes });
+    const now = this.now();
+    if (place === 1) race.endAt = now + this.cfg.finishGrace * 1000;
+    // Everyone still in the race has finished: wrap up shortly.
+    let allDone = true;
+    for (let i = 0; i < race.nums.length; i++) {
+      const n = race.nums[i];
+      if (!race.finishers.some((f) => f.num === n)) { allDone = false; break; }
+    }
+    if (allDone) {
+      const soon = now + 1500;
+      race.endAt = race.endAt == null ? soon : Math.min(race.endAt, soon);
+    }
+    const msg = { t: 'finisher', num, place, totalTime, name: p.name };
+    for (let i = 0; i < race.nums.length; i++) {
+      const n = race.nums[i];
+      if (n === 0) continue;
+      const q = this._player(n);
+      if (q && q.link) q.link.send(msg);
+    }
+    this._emit('onFinisher', msg);
+    this._lastStandings = 0;
+    this._broadcastStandings();
+  }
+
+  _standings() {
+    const race = this.race;
+    if (!race) return { order: [], total: 0, finishers: [] };
+    const finishers = race.finishers.filter((f) => race.nums.indexOf(f.num) >= 0);
+    const rows = [];
+    for (let i = 0; i < race.nums.length; i++) {
+      const n = race.nums[i];
+      const p = this._player(n);
+      if (!p) continue;
+      const f = finishers.find((fi) => fi.num === n);
+      let key;
+      if (f) key = 1e12 - f.place;
+      else if (p.state) {
+        // Before crossing the start line a car's s is near the end of the lap;
+        // treat that as negative progress so it ranks behind cars that started.
+        const L = this.track ? this.track.length : 1;
+        const started = (p.state.flags & FLAG.started) !== 0 || p.state.lapsDone > 0;
+        key = p.state.lapsDone * 1e7 + (started ? p.state.s : p.state.s - L);
+      } else key = -1e9;
+      rows.push({ num: n, key });
+    }
+    rows.sort((a, b) => b.key - a.key);
+    return {
+      order: rows.map((r) => r.num),
+      total: rows.length,
+      finishers: finishers.map((f) => ({ num: f.num, place: f.place, totalTime: f.totalTime })),
+    };
+  }
+
+  _broadcastStandings() {
+    if (this.role !== 'host' || !this.race || this.closed) return;
+    if (this.phase !== 'race' && this.phase !== 'countdown') return;
+    const s = this._standings();
+    this.standings = s;
+    this._lastStandings = this.now();
+    const msg = { t: 'standings', order: s.order, total: s.total, finishers: s.finishers };
+    for (let i = 0; i < this.race.nums.length; i++) {
+      const n = this.race.nums[i];
+      if (n === 0) continue;
+      const p = this._player(n);
+      if (p && p.link) p.link.send(msg);
+    }
+    const place = s.order.indexOf(0) + 1;
+    this.place = place;
+    this._emit('onStandings', { order: s.order, total: s.total, place, finishers: s.finishers });
+  }
+
+  _finishRace() {
+    const race = this.race;
+    if (!race || race.over) return;
+    race.over = true;
+    this.phase = 'results';
+    const s = this._standings();
+    const results = [];
+    for (let i = 0; i < s.order.length; i++) {
+      const num = s.order[i];
+      const p = this._player(num);
+      const f = race.finishers.find((fi) => fi.num === num);
+      results.push({
+        num,
+        name: p ? p.name : 'Racer',
+        colour: p ? p.colour : 0,
+        place: i + 1,
+        finished: !!f,
+        totalTime: f ? f.totalTime : null,
+        lapTimes: f ? f.lapTimes : [],
+      });
+    }
+    race.results = results;
+    const msg = { t: 'results', results };
+    for (let i = 0; i < race.nums.length; i++) {
+      const n = race.nums[i];
+      if (n === 0) continue;
+      const p = this._player(n);
+      if (p && p.link) p.link.send(msg);
+    }
+    this._emit('onResults', { results, isHost: true });
+  }
+
+  hostRematch() {
+    if (this.role !== 'host' || this.closed || this.phase !== 'results') return false;
+    this.phase = 'lobby';
+    this.race = null;
+    this.standings = null;
+    this._finishSent = false;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      p.ready = false;
+      p.waiting = false;
+      p.state = null;
+      if (p.track) p.track.reset();
+    }
+    this._lastRoster = this.now();
+    this._broadcastRoster();
+    return true;
+  }
+
+  _removePlayer(num, reason) {
+    const p = this._player(num);
+    if (!p || p.isHost) return;
+    this.players = this.players.filter((q) => q.num !== num);
+    const link = p.link;
+    p.link = null;
+    if (link) {
+      if (reason === 'silent') {
+        try { link.send({ t: 'closed', reason: 'removed', message: 'Removed from the race (connection lost).' }); } catch (err) { /* ignore */ }
+      }
+      this._closeSoon(link);
+    }
+    const race = this.race;
+    const inRace = !!race && race.nums.indexOf(num) >= 0;
+    if (inRace) {
+      race.nums = race.nums.filter((n) => n !== num);
+      const msg = { t: 'left', num, name: p.name, reason };
+      for (let i = 0; i < race.nums.length; i++) {
+        const n = race.nums[i];
+        if (n === 0) continue;
+        const q = this._player(n);
+        if (q && q.link) q.link.send(msg);
+      }
+      // If everyone left in the race has already finished, wrap up soon.
+      if ((this.phase === 'race' || this.phase === 'countdown') && race.finishers.length) {
+        let allDone = race.nums.length > 0;
+        for (let i = 0; i < race.nums.length; i++) {
+          const n = race.nums[i];
+          if (!race.finishers.some((f) => f.num === n)) { allDone = false; break; }
+        }
+        if (allDone) {
+          const soon = this.now() + 1200;
+          race.endAt = race.endAt == null ? soon : Math.min(race.endAt, soon);
+        }
+      }
+      if (this.phase === 'lobby') this._broadcastRoster();
+      else this._sendLobbyToWaiting();
+    } else if (this.phase === 'lobby') {
+      this._broadcastRoster();
+    } else {
+      this._sendLobbyToWaiting();
+    }
+    this._emit('onRemovePlayer', { num, name: p.name, reason, waiting: !inRace });
+  }
+
+  _closeSoon(link, ms = 160) {
+    if (!link) return;
+    // Give the last reliable message (reject / closed) time to flush.
+    setTimeout(() => {
+      try { link.close(); } catch (err) { /* ignore */ }
+    }, ms);
+  }
+
+  // ================================================================== guest
+
+  join(code, profile = {}) {
+    this.role = 'guest';
+    this.selfNum = -1;
+    this.code = code;
+    this.phase = 'joining';
+    this.closed = false;
+    this.players = [];
+    this.race = null;
+    this.link = null;
+    this.waiting = false;
+    this.tracks.clear();
+    this._welcomed = false;
+    this._finishSent = false;
+    this._clockRtt = Infinity;
+    this._clockAt = -1e9;
+    this.clockOffset = 0;
+    this._hostPhase = 'lobby';
+    this.profile = {
+      name: sanitizeName(profile.name),
+      colour: sanitizeColour(profile.colour, this.colourCount),
+    };
+    this._joinDeadline = this.now() + this.cfg.joinTimeoutMs;
+    this._hostSeen = this.now();
+
+    try {
+      this._room = this.net.join(code, {
+        onOpen: (link) => {
+          if (this.closed) return;
+          this.link = link;
+          link.lastSeen = this.now();
+          link.onMessage = (msg) => this._onGuestMessage(msg);
+          link.onFast = (msg) => this._onGuestFast(msg);
+          link.onClose = () => {
+            if (this.closed) return;
+            if (this.phase === 'joining') this._failJoin({ code: 'host-closed' });
+            else this._hostLost('Host closed the room.', 'host-left');
+          };
+          link.send({ t: 'hello', version: this.version, name: this.profile.name, colour: this.profile.colour });
+        },
+        onError: (err) => {
+          if (!this.closed && this.phase === 'joining') this._failJoin(err);
+        },
+        onClose: () => {
+          if (this.closed) return;
+          if (this.phase === 'joining') this._failJoin({ code: 'host-closed' });
+          else this._hostLost('Host closed the room.', 'host-left');
+        },
+      });
+    } catch (err) {
+      this._failJoin({ code: (err && err.code) || 'unknown' });
+    }
+    return this;
+  }
+
+  _teardownNet() {
+    const link = this.link;
+    this.link = null;
+    if (link) { try { link.close(); } catch (err) { /* ignore */ } }
+    const room = this._room;
+    this._room = null;
+    if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
+    if (this.net && this.net.closeAll) { try { this.net.closeAll(); } catch (err) { /* ignore */ } }
+  }
+
+  _failJoin(err) {
+    if (this.closed) return;
+    this.closed = true;
+    this.phase = 'left';
+    this._teardownNet();
+    this._emit('onError', err || { code: 'unknown' });
+  }
+
+  _hostLost(message, reason = 'host-left') {
+    if (this.closed) return;
+    this.closed = true;
+    this.phase = 'left';
+    this._teardownNet();
+    this._emit('onClosed', { reason, message });
+  }
+
+  _emitLobby() {
+    const state = {
+      code: this.code,
+      phase: this._hostPhase || 'lobby',
+      hostPhase: this._hostPhase || 'lobby',
+      selfNum: this.selfNum,
+      isHost: false,
+      waiting: !!this.waiting,
+      players: this.players.map(clonePlayer),
+      canStart: false,
+      minPlayers: 2,
+      maxPlayers: this.cfg.maxPlayers,
+    };
+    this._emit('onLobby', state);
+  }
+
+  _onWelcome(msg) {
+    const now = this.now();
+    this._welcomed = true;
+    this.selfNum = msg.num;
+    if (msg.code) this.code = msg.code;
+    this.hostNum = msg.hostNum != null ? msg.hostNum : 0;
+    const st = msg.state;
+    this.players = st.players.map(clonePlayer);
+    this._hostPhase = st.phase || 'lobby';
+    const self = this._player(this.selfNum);
+    this.waiting = !!(self && self.waiting) || !!msg.waiting;
+    this.phase = 'lobby';
+    this._hostSeen = now;
+    this._nextSync = now;
+    this._syncBurst = 3;
+    if (self) {
+      const sp = this._player(this.selfNum);
+      if (sp) this.profile.colour = sp.colour;
+    }
+    this._emitLobby();
+  }
+
+  _applyLobby(state) {
+    if (!state || !Array.isArray(state.players)) return;
+    this.players = state.players.map(clonePlayer);
+    this._hostPhase = state.phase || 'lobby';
+    const self = this._player(this.selfNum);
+    this.waiting = !!(self && self.waiting);
+    this.phase = 'lobby';
+    if (this.race) {
+      this.race = null;
+      this.tracks.clear();
+      this._finishSent = false;
+      this.place = 0;
+    }
+    this._emitLobby();
+  }
+
+  guestPick(pick = {}) {
+    if (this.role !== 'guest' || this.closed || !this.link || !this._welcomed) return;
+    const self = this._player(this.selfNum);
+    if (!self) return;
+    if (pick.name != null) {
+      this.profile.name = sanitizeName(pick.name, self.name);
+      self.name = this.profile.name;
+    }
+    if (pick.colour != null) {
+      const c = sanitizeColour(pick.colour, this.colourCount);
+      let taken = false;
+      for (let i = 0; i < this.players.length; i++) {
+        const p = this.players[i];
+        if (p.num !== this.selfNum && p.colour === c) { taken = true; break; }
+      }
+      if (!taken) {
+        this.profile.colour = c;
+        self.colour = c;
+      }
+    }
+    let ready = !!self.ready;
+    if (pick.ready != null && !this.waiting) {
+      ready = !!pick.ready;
+      self.ready = ready;
+    }
+    this.link.send({ t: 'pick', name: this.profile.name, colour: this.profile.colour, ready });
+    this._emitLobby();
+  }
+
+  _sendSync(now) {
+    if (this.link) this.link.send({ t: 'sync', t0: now });
+  }
+
+  _onGuestMessage(msg) {
+    if (this.closed || !msg || typeof msg !== 'object') return;
+    const now = this.now();
+    this._hostSeen = now;
+    if (this.link) this.link.lastSeen = now;
+
+    if (msg.t === 'reject') {
+      this._failJoin({
+        code: msg.reason || 'rejected',
+        hostVersion: msg.hostVersion,
+        yourVersion: msg.yourVersion,
+        max: msg.max,
+      });
+      return;
+    }
+    if (this.phase === 'joining') {
+      if (msg.t === 'welcome') this._onWelcome(msg);
+      return;
+    }
+    switch (msg.t) {
+      case 'lobby':
+        this._applyLobby(msg.state);
+        break;
+      case 'start': {
+        const players = (msg.players || []).map((p) => ({
+          num: p.num, name: p.name, colour: p.colour, grid: p.grid,
+        }));
+        this.race = {
+          nums: players.map((p) => p.num),
+          players,
+          atHost: msg.at,
+          atLocal: msg.at - this.clockOffset,
+          finishers: [],
+          over: false,
+          results: null,
+        };
+        this.phase = 'countdown';
+        this.waiting = false;
+        this.tracks.clear();
+        this._finishSent = false;
+        this.place = 0;
+        this.standings = null;
+        this._emit('onStart', { atLocal: this.race.atLocal, players, selfNum: this.selfNum });
+        break;
+      }
+      case 'standings': {
+        if (!Array.isArray(msg.order)) break;
+        this.standings = msg;
+        const place = msg.order.indexOf(this.selfNum) + 1;
+        this.place = place;
+        this._emit('onStandings', {
+          order: msg.order, total: msg.total | 0, place,
+          finishers: msg.finishers || [],
+        });
+        break;
+      }
+      case 'finisher': {
+        if (!this.race) break;
+        if (!this.race.finishers.some((f) => f.num === msg.num)) {
+          this.race.finishers.push({ num: msg.num, place: msg.place, totalTime: msg.totalTime });
+        }
+        this._emit('onFinisher', {
+          num: msg.num, place: msg.place, totalTime: msg.totalTime, name: msg.name,
+        });
+        break;
+      }
+      case 'results': {
+        if (!Array.isArray(msg.results)) break;
+        if (this.race) {
+          this.race.over = true;
+          this.race.results = msg.results;
+        }
+        this.phase = 'results';
+        this._emit('onResults', { results: msg.results, isHost: false });
+        break;
+      }
+      case 'left': {
+        const before = this._player(msg.num);
+        const inRace = !!(this.race && this.race.nums.indexOf(msg.num) >= 0);
+        this.players = this.players.filter((p) => p.num !== msg.num);
+        this.tracks.delete(msg.num);
+        if (this.race) this.race.nums = this.race.nums.filter((n) => n !== msg.num);
+        this._emit('onRemovePlayer', {
+          num: msg.num, name: msg.name || (before && before.name) || 'Racer',
+          reason: msg.reason || 'left', waiting: !inRace,
+        });
+        break;
+      }
+      case 'ping':
+        if (this.link) this.link.send({ t: 'pong', ts: msg.ts });
+        break;
+      case 'syncAck': {
+        const rtt = Math.max(0, now - msg.t0);
+        const fresh = now - this._clockAt > 12000;
+        if (rtt <= this._clockRtt || fresh) {
+          this.clockOffset = msg.th + rtt / 2 - now;
+          this._clockRtt = rtt;
+          this._clockAt = now;
+        }
+        break;
+      }
+      case 'closed':
+        this._hostLost(msg.message || 'Host left the room.', msg.reason || 'host-left');
+        break;
+      case 'bump': {
+        if (this.phase !== 'race' || !this.race) break;
+        const info = cleanBumpInfo(msg);
+        const from = Number(msg.from);
+        if (!info || !Number.isInteger(from) || from === this.selfNum) break;
+        if (this.race.nums.indexOf(from) < 0) break;
+        this._emit('onRemoteBump', { from, ...info });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _onGuestFast(arr) {
+    if (this.closed) return;
+    const now = this.now();
+    this._hostSeen = now;
+    if (this.link) this.link.lastSeen = now;
+    if (!Array.isArray(arr) || arr.length < 12) return;
+    if (this.phase !== 'race' && this.phase !== 'countdown') return;
+    const num = arr[0];
+    if (num === this.selfNum) return;
+    if (this.race && this.race.nums.indexOf(num) < 0) return;
+    let tr = this.tracks.get(num);
+    if (!tr) {
+      tr = new RemoteTrack();
+      this.tracks.set(num, tr);
+    }
+    tr.push(decodeState(arr), now);
+  }
+
+  update() {
+    if (this.closed) return;
+    const now = this.now();
+    if (this.role === 'host') this._hostUpdate(now);
+    else this._guestUpdate(now);
+  }
+
+  _hostUpdate(now) {
+    if (this.pending.size) {
+      for (const link of Array.from(this.pending)) {
+        if (now - link.lastSeen > this.cfg.silentMs) {
+          this.pending.delete(link);
+          this._closeSoon(link);
+        }
+      }
+    }
+    // Guests silent for 10 s are removed; the race continues without them.
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i];
+      if (!p.isHost && now - p.lastSeen > this.cfg.silentMs) this._removePlayer(p.num, 'silent');
+    }
+    if (now - this._lastPing >= this.cfg.pingMs) {
+      this._lastPing = now;
+      for (let i = 0; i < this.players.length; i++) {
+        const link = this.players[i].link;
+        if (link) link.send({ t: 'ping', ts: now });
+      }
+      if (this.phase !== 'lobby') this._sendLobbyToWaiting();
+    }
+    if (this.phase === 'lobby') {
+      if (now - this._lastRoster >= this.cfg.rosterMs) this._broadcastRoster();
+    } else if (this.race) {
+      if (this.phase === 'countdown' && now >= this.race.startAt) this.phase = 'race';
+      if (this.phase === 'race' && !this.race.over) {
+        if (now - this._lastStandings >= this.cfg.standingsMs) this._broadcastStandings();
+        if (this.race.endAt != null && now >= this.race.endAt) this._finishRace();
+      }
+    }
+  }
+
+  _guestUpdate(now) {
+    if (this.phase === 'joining') {
+      if (now >= this._joinDeadline) this._failJoin({ code: 'timeout' });
+      return;
+    }
+    if (!this._welcomed) return;
+    if (now - this._hostSeen > this.cfg.silentMs) {
+      this._hostLost('Host connection lost.', 'host-silent');
+      return;
+    }
+    if (now >= this._nextSync) {
+      this._sendSync(now);
+      if (this._syncBurst > 0) {
+        this._syncBurst--;
+        this._nextSync = now + 180;
+      } else {
+        this._nextSync = now + 4000;
+      }
+    }
+    if (this.phase === 'countdown' && this.race && now >= this.race.atLocal) {
+      this.phase = 'race';
+    }
+  }
+
+  // ------------------------------------------------------------- sampling
+
+  remoteNums() {
+    const out = [];
+    if (!this.race) return out;
+    for (let i = 0; i < this.race.nums.length; i++) {
+      const n = this.race.nums[i];
+      if (n !== this.selfNum) out.push(n);
+    }
+    return out;
+  }
+
+  // Render pose (forCollision false): ~100 ms interpolation behind receive time.
+  // Collision pose (forCollision true): predicted up to maxExtrapolation ahead.
+  sampleRemote(num, nowMs, out, forCollision) {
+    let tr = this.tracks.get(num);
+    if (!tr) {
+      const p = this._player(num);
+      if (p) tr = p.track;
+    }
+    if (!tr) return false;
+    // Collision pose (forCollision true): predicted ahead of the last snapshot
+    // to cover the interpolation-free step and the link latency.
+    const delay = forCollision ? -this.cfg.collisionLead * 1000 : this.cfg.interpDelay * 1000;
+    return tr.sample(nowMs, delay, this.cfg.maxExtrapolation * 1000, this.track, out);
+  }
+
+  info(num) {
+    return this._player(num);
+  }
+
+  leave() {
+    if (this.closed) return;
+    this.closed = true;
+    this.phase = 'left';
+    if (this.role === 'host') {
+      const msg = { t: 'closed', reason: 'host-left', message: 'Host left the room.' };
+      const links = [];
+      for (let i = 0; i < this.players.length; i++) {
+        const link = this.players[i].link;
+        if (link) { link.send(msg); links.push(link); }
+      }
+      for (const link of this.pending) links.push(link);
+      this.pending.clear();
+      const room = this._room;
+      this._room = null;
+      const net = this.net;
+      this._closeSoon({
+        close: () => {
+          for (let i = 0; i < links.length; i++) {
+            try { links[i].close(); } catch (err) { /* ignore */ }
+          }
+          if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
+          if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
+        },
+      }, 200);
+    } else {
+      const link = this.link;
+      this.link = null;
+      if (link) {
+        link.send({ t: 'leave' });
+        const room = this._room;
+        this._room = null;
+        const net = this.net;
+        setTimeout(() => {
+          try { link.close(); } catch (err) { /* ignore */ }
+          if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
+          if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
+        }, 140);
+      } else {
+        this._teardownNet();
+      }
+    }
+  }
+}
+
+export default MpSession;
+

@@ -11,6 +11,8 @@
   <title>Wreck Rush</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070316'/%3E%3Cpath d='M10 44 L26 16 L34 28 L42 18 L54 44 Z' fill='%2319f4ff'/%3E%3Cpath d='M14 46 H50' stroke='%23ff2bd6' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
+  <!-- PeerJS 1.5.5 (pinned): lobby signalling only; car data goes phone-to-phone over WebRTC -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -25,18 +27,25 @@
   <!-- Race HUD -->
   <div id="hud" class="hidden" aria-live="off">
     <div class="hud-top-left">
-      <div class="lap-row"><span id="lap-label">LAP 1/3</span></div>
+      <div class="lap-row"><span id="lap-label">LAP 1/3</span><span id="pos-label" class="pos-label hidden">1st/4</span></div>
       <div id="timer">0:00.00</div>
       <div class="best-row">
         <span>BEST <b id="best-lap">--:--.--</b></span>
         <span>LAST <b id="last-lap">--:--.--</b></span>
       </div>
+      <div id="health-row" class="health-row hidden">
+        <span id="health-label">HEALTH</span>
+        <div class="health-bar"><div id="health-fill"></div></div>
+      </div>
+      <div id="mp-note" class="mp-note hidden"></div>
     </div>
+
+    <div id="countdown" class="countdown hidden" aria-live="assertive"></div>
 
     <div class="hud-top-right">
       <canvas id="minimap" width="300" height="230" aria-hidden="true"></canvas>
       <div class="hud-meta">
-        <span id="hud-version">v0.4.0</span>
+        <span id="hud-version">v0.5.0</span>
         <button id="camera-btn" class="icon-btn" type="button" aria-label="Camera view: Far" title="Camera view (C)">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2.5 12s3.6-6.2 9.5-6.2S21.5 12 21.5 12s-3.6 6.2-9.5 6.2S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
         </button>
@@ -79,7 +88,7 @@
   <div id="start-overlay" class="overlay">
     <div class="menu-panel">
       <div class="logo">WRECK<span>RUSH</span></div>
-      <div class="tagline">NEON TIME TRIAL · 3 LAPS</div>
+      <div class="tagline">NEON RACE · 1-4 PHONES · 3 LAPS</div>
 
       <div class="colour-row">
         <span class="colour-label">CAR</span>
@@ -87,20 +96,86 @@
         <span id="colour-name">Cyan Storm</span>
       </div>
 
+      <div id="menu-msg" class="menu-msg hidden" role="status"></div>
+
+      <label class="nick-row" for="nickname-input">
+        <span class="colour-label">NAME</span>
+        <input id="nickname-input" class="text-input" type="text" maxlength="10" placeholder="Racer" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Nickname (max 10 characters)" />
+      </label>
+
       <div class="howto">
         <div><b>TOUCH</b> Left thumb steers · right thumb drifts or brakes</div>
         <div><b>KEYS</b> ← → / A D steer · ↓ / S / Space drift · C camera</div>
-        <div><b>TIP</b> Hold drift while steering to charge a mini-boost</div>
+        <div><b>ONLINE</b> Ram rivals to wreck them · walls only slow you</div>
       </div>
 
       <button id="menu-settings-btn" class="ghost settings-btn" type="button">SETTINGS</button>
 
-      <button id="start-btn" class="cta" type="button">TAP TO DRIVE<small>OR PRESS ENTER</small></button>
+      <div class="mode-row">
+        <button id="start-btn" class="cta" type="button">SOLO<small>TIME TRIAL · ENTER</small></button>
+        <button id="host-btn" class="ghost mode-btn" type="button">HOST</button>
+        <button id="join-btn" class="ghost mode-btn" type="button">JOIN</button>
+      </div>
 
       <div class="menu-foot">
-        <span id="menu-version">v0.4.0</span>
+        <span id="menu-version">v0.5.0</span>
         <span class="dot">•</span>
         <span>BEST LAP <b id="menu-best">--:--.--</b></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Join a room -->
+  <div id="join-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Join a room">
+    <div class="sheet-panel join-panel">
+      <div class="sheet-title">JOIN A ROOM</div>
+      <p class="sheet-sub">Type the 4-letter code on the host's screen.</p>
+      <input id="join-code" class="code-input" type="text" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" />
+      <div id="join-status" class="join-status" role="status"></div>
+      <div class="finish-actions">
+        <button id="join-go-btn" class="cta" type="button">JOIN<small>CONNECT</small></button>
+        <button id="join-back-btn" class="ghost" type="button">BACK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Online lobby -->
+  <div id="lobby-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Lobby">
+    <div class="sheet-panel lobby-panel">
+      <div class="lobby-head">
+        <div>
+          <div class="sheet-title">LOBBY</div>
+          <div id="lobby-banner" class="lobby-banner hidden" role="status"></div>
+        </div>
+        <div class="lobby-code-box">
+          <span class="colour-label">ROOM CODE</span>
+          <b id="lobby-code">----</b>
+        </div>
+      </div>
+      <ol id="lobby-players" class="lobby-players"></ol>
+      <div class="lobby-pick">
+        <span class="colour-label">CAR</span>
+        <div id="lobby-swatches" class="lobby-swatches" role="group" aria-label="Car colour"></div>
+        <span id="lobby-colour-name" class="lobby-colour-name"></span>
+      </div>
+      <div id="lobby-hint" class="lobby-hint"></div>
+      <div class="finish-actions">
+        <button id="lobby-ready-btn" class="cta" type="button">READY</button>
+        <button id="lobby-start-btn" class="cta hidden" type="button">START RACE<small>ALL READY · 2-4 PLAYERS</small></button>
+        <button id="lobby-leave-btn" class="ghost" type="button">LEAVE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Online results -->
+  <div id="mp-results-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Race results">
+    <div class="finish-panel mp-results-panel">
+      <div class="finish-title">RESULTS</div>
+      <ol id="mp-results-list" class="mp-results"></ol>
+      <div id="mp-results-sub" class="sheet-sub"></div>
+      <div class="finish-actions">
+        <button id="mp-rematch-btn" class="cta hidden" type="button">REMATCH<small>BACK TO LOBBY</small></button>
+        <button id="mp-results-leave-btn" class="ghost" type="button">LEAVE</button>
       </div>
     </div>
   </div>
@@ -125,10 +200,11 @@
   <!-- Pause panel -->
   <div id="pause-overlay" class="overlay hidden">
     <div class="pause-panel">
-      <div class="finish-title">PAUSED</div>
+      <div class="finish-title" id="pause-title">PAUSED</div>
       <div class="finish-actions">
         <button id="resume-btn" class="cta" type="button">RESUME</button>
         <button id="restart-btn" class="ghost" type="button">RESTART</button>
+        <button id="leave-race-btn" class="ghost hidden" type="button">LEAVE RACE</button>
         <button id="pause-settings-btn" class="ghost" type="button">SETTINGS</button>
         <button id="pause-menu-btn" class="ghost" type="button">MENU</button>
       </div>

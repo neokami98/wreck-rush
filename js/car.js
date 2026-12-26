@@ -45,6 +45,14 @@ export class Car {
     this.wallContact = 0;  // 1 while scraping a wall
     this.wallSide = 0;     // -1 left wall, +1 right wall
     this.longAccel = 0;    // last longitudinal acceleration, for body pitch
+    this.wallImpact = 0;
+
+    // Health (multiplayer). Solo stays at full health; walls never damage.
+    this.maxHealth = CONFIG.multiplayer.health.max;
+    this.health = this.maxHealth;
+    this.wrecked = false;
+    this.respawnTimer = 0;
+    this.protectTimer = 0;
 
     // Track progress
     this.s = 0;
@@ -65,7 +73,25 @@ export class Car {
     this.x = g.x;
     this.z = g.z;
     this.yaw = g.yaw;
-    this.travel = g.yaw;
+    this._settle(track);
+    this.resetHealth();
+  }
+
+  // Starting grid slot (0-3): two rows of two, host in slot 0.
+  placeOnGrid(track, slot, G = CONFIG.multiplayer.grid) {
+    const s = track.length - G.back - Math.floor(slot / 2) * G.rowSpacing;
+    const lateral = (slot % 2 === 0 ? -1 : 1) * G.side;
+    const p = track.sampleAt(s, this._pose);
+    this.x = p.x + p.nx * lateral;
+    this.z = p.z + p.nz * lateral;
+    this.yaw = p.yaw;
+    this._settle(track);
+    this.resetHealth();
+  }
+
+  // Zero motion at the current x/z/yaw (used by reset, grid and respawn).
+  _settle(track) {
+    this.travel = this.yaw;
     this.speed = 0;
     this.vx = 0;
     this.vz = 0;
@@ -81,6 +107,7 @@ export class Car {
     this.stillTime = 0;
     this.wallContact = 0;
     this.wallSide = 0;
+    this.wallImpact = 0;
     this.longAccel = 0;
     this.prevX = this.x;
     this.prevZ = this.z;
@@ -88,6 +115,79 @@ export class Car {
     track.projectInto(this.x, this.z, this.proj);
     this.s = this.proj.s;
     this.prevS = this.s;
+  }
+
+  // ---------------------------------------------------------------- health
+
+  resetHealth(H = CONFIG.multiplayer.health) {
+    this.maxHealth = H.max;
+    this.health = H.max;
+    this.wrecked = false;
+    this.respawnTimer = 0;
+    this.protectTimer = 0;
+  }
+
+  // Applies damage to this car (wrecking it at 0). Returns health removed.
+  applyDamage(amount, H = CONFIG.multiplayer.health) {
+    if (this.wrecked || this.protectTimer > 0 || !(amount > 0)) return 0;
+    const dealt = Math.min(this.health, amount);
+    this.health -= dealt;
+    if (this.health <= 0) {
+      this.health = 0;
+      this.wrecked = true;
+      this.respawnTimer = H.wreckRespawn;
+      this.speed = 0;
+      this.vx = 0;
+      this.vz = 0;
+      this.boostTime = 0;
+      this.drifting = false;
+      this.driftTime = 0;
+      this.slipAngle = 0;
+      this.slipSpeed = 0;
+      this.wallContact = 0;
+    }
+    return dealt;
+  }
+
+  // Ticks protection and respawn timers. Returns 'respawned' on the step the
+  // car is placed back on the track, otherwise null.
+  updateHealth(dt, track, H = CONFIG.multiplayer.health) {
+    if (this.protectTimer > 0) this.protectTimer = Math.max(0, this.protectTimer - dt);
+    if (!this.wrecked) return null;
+    this.respawnTimer -= dt;
+    if (this.respawnTimer > 0) return null;
+    // Back on the track at the nearest centreline point, facing forward.
+    const proj = track.projectInto(this.x, this.z, this.proj);
+    this.x = proj.cx;
+    this.z = proj.cz;
+    const yaw = Math.atan2(proj.segTx || proj.tx, proj.segTz || proj.tz);
+    this.yaw = yaw;
+    this._settle(track);
+    this.wrecked = false;
+    this.health = H.max;
+    this.respawnTimer = 0;
+    this.protectTimer = H.protection;
+    return 'respawned';
+  }
+
+  // Clamp position to the road (after a bump push), without touching speed.
+  keepOnRoad(track) {
+    const proj = track.projectInto(this.x, this.z, this.proj);
+    const limit = proj.halfWidth - this.cfg.halfWidth;
+    if (Math.abs(proj.lateral) <= limit) return;
+    const side = proj.lateral > 0 ? 1 : -1;
+    let ox = this.x - proj.cx;
+    let oz = this.z - proj.cz;
+    let ol = Math.hypot(ox, oz);
+    if (ol < 1e-6) {
+      ox = proj.nx * side;
+      oz = proj.nz * side;
+      ol = 1;
+    }
+    ox /= ol;
+    oz /= ol;
+    this.x = proj.cx + ox * limit;
+    this.z = proj.cz + oz * limit;
   }
 
   // Advances one fixed physics step.

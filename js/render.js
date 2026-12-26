@@ -1610,6 +1610,61 @@ function buildSpeedStreaks() {
   return { mesh, geo, pos, col, seeds, base, count, normal: 0, boost: 0, phase: 0 };
 }
 
+// Name tag above a remote car: bold name on a dark rounded plate in the
+// player's colour. Canvas is only redrawn when the roster changes.
+function roundRectPath(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r);
+  g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+function makeNameSprite() {
+  const canvas = makeCanvas(384, 96);
+  const tex = canvasTexture(canvas, { anisotropy: 2 });
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+  }));
+  sprite.scale.set(3.1, 0.775, 1);
+  sprite.position.set(0, 2.3, 0);
+  sprite.renderOrder = 4;
+  sprite.userData.canvas = canvas;
+  return sprite;
+}
+
+function drawNameSprite(sprite, name, colourHex) {
+  const canvas = sprite.userData.canvas;
+  const g = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  g.clearRect(0, 0, W, H);
+  const text = String(name || 'Racer').toUpperCase().slice(0, 10);
+  g.font = '900 50px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const w = Math.min(W - 20, Math.max(130, g.measureText(text).width + 64));
+  const x0 = (W - w) / 2;
+  g.fillStyle = 'rgba(8, 4, 24, 0.74)';
+  roundRectPath(g, x0, 14, w, 68, 26);
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = css(colourHex);
+  g.stroke();
+  g.shadowColor = css(colourHex);
+  g.shadowBlur = 16;
+  g.fillStyle = '#ffffff';
+  g.fillText(text, W / 2, 49);
+  g.shadowBlur = 0;
+  sprite.material.map.needsUpdate = true;
+}
+
 const CAR_Y = 0.07;
 
 export class Renderer {
@@ -1685,7 +1740,20 @@ export class Renderer {
     this.carColor = new THREE.Color(0x14f1ff);
     this.gold = new THREE.Color(0xffc24a);
     this.wallSpark = new THREE.Color(C.sparkWall);
+    this.bumpSpark = new THREE.Color(0xffc078);
+    this.wreckOrange = new THREE.Color(0xff7a2b);
+    this.smokeGrey = new THREE.Color(0x9a92b4);
     this.setCarColor(0);
+
+    // Other racers (online play): one extra car + name tag per slot, built lazily.
+    this.remoteRigs = [null, null, null, null];
+    this.mpSession = null;
+    this._remoteSt = {
+      x: 0, z: 0, yaw: 0, speed: 0, speedKmh: 0, steer: 0, slipAngle: 0, slip: 0,
+      drifting: false, driftTime: 0, boosting: false, boostTime: 0, braking: false,
+      wallContact: 0, wallSide: 0, longAccel: 0, health: 100, wrecked: false,
+      protected: false, finished: false, s: 0, lapsDone: 0,
+    };
 
     const cc = CONFIG.camera;
     this.cam = {
@@ -1693,7 +1761,7 @@ export class Renderer {
       fov: cc.fov, orbit: 0, posInit: false, lookInit: false,
     };
     this.shake = 0;
-    this.acc = { puff: 0, spark: 0, boost: 0, wall: 0, flip: 0 };
+    this.acc = { puff: 0, spark: 0, boost: 0, wall: 0, smoke: 0, flip: 0 };
 
     this.resize(window.innerWidth || 800, window.innerHeight || 600);
   }
@@ -1726,9 +1794,8 @@ export class Renderer {
     if (this.gl) this.resize(this.width || window.innerWidth || 800, this.height || window.innerHeight || 600);
   }
 
-  setCarColor(index) {
+  _paintCar(car, index) {
     const c = CONFIG.carColors[index] || CONFIG.carColors[0];
-    const car = this.car;
     car.bodyMat.color.setHex(c.body);
     car.bodyMat.emissive.setHex(c.glow);
     car.accentMat.color.setHex(c.accent);
@@ -1738,8 +1805,248 @@ export class Renderer {
     car.rimMat.emissive.setHex(c.glow);
     car.underglowMat.color.setHex(c.glow);
     car.flameMat.color.setHex(c.glow);
-    this.carColor.setHex(c.glow);
+  }
+
+  setCarColor(index) {
+    this._paintCar(this.car, index);
+    this.carColor.setHex((CONFIG.carColors[index] || CONFIG.carColors[0]).glow);
     this.colorIndex = index;
+  }
+
+  // ---------------------------------------------------- remote cars (online)
+
+  _ensureRemote(num) {
+    let rig = this.remoteRigs[num];
+    if (rig) return rig;
+    const car = buildCar(this.tex);
+    const tag = makeNameSprite();
+    car.root.add(tag);
+    car.root.visible = false;
+    this.scene.add(car.root);
+    rig = {
+      num, car, tag, active: false, touched: false, name: '', colour: -1,
+      glow: new THREE.Color(0x19f4ff), _prevWrecked: false, smokeAcc: 0,
+    };
+    this.remoteRigs[num] = rig;
+    return rig;
+  }
+
+  // players: [{ num, name, colour }]; selfNum is the local car (already built).
+  setRacePlayers(players, selfNum) {
+    const seen = [false, false, false, false];
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (!p || p.num === selfNum || p.num < 0 || p.num > 3) continue;
+      const rig = this._ensureRemote(p.num);
+      const c = CONFIG.carColors[p.colour] || CONFIG.carColors[0];
+      if (p.name !== rig.name || p.colour !== rig.colour) {
+        rig.name = p.name;
+        rig.colour = p.colour;
+        drawNameSprite(rig.tag, p.name, c.glow);
+        this._paintCar(rig.car, p.colour);
+        rig.glow.setHex(c.glow);
+      }
+      rig.active = true;
+      rig.touched = false;
+      rig.car.root.visible = false;
+      rig._prevWrecked = false;
+      rig.smokeAcc = 0;
+      seen[p.num] = true;
+    }
+    for (let i = 0; i < this.remoteRigs.length; i++) {
+      const rig = this.remoteRigs[i];
+      if (rig && !seen[i]) {
+        rig.active = false;
+        rig.car.root.visible = false;
+      }
+    }
+  }
+
+  clearRacePlayers() {
+    for (let i = 0; i < this.remoteRigs.length; i++) {
+      const rig = this.remoteRigs[i];
+      if (rig) {
+        rig.active = false;
+        rig.car.root.visible = false;
+      }
+    }
+  }
+
+  // Online session used to sample remote cars (MpSession or a test stub).
+  setMpSession(session) {
+    this.mpSession = session || null;
+    if (!session) this.clearRacePlayers();
+  }
+
+  _placeRemoteCar(rig, st, dt, now) {
+    const car = rig.car;
+    const root = car.root;
+    root.position.set(st.x, CAR_Y, st.z);
+    root.rotation.y = st.yaw;
+    const sr = clamp(Math.abs(st.speed) / CONFIG.car.topSpeed, 0, 1.2);
+    car.body.rotation.z = clamp(
+      -st.steer * (0.03 + 0.075 * sr) + (st.slipAngle || 0) * (st.drifting ? 0.16 : 0.04),
+      -0.17, 0.17
+    );
+    car.body.rotation.x += (0 - car.body.rotation.x) * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1);
+    car.body.position.y = dt > 0 ? 0.01 * Math.sin((this.time || 0) * 26 + rig.num * 1.7) * clamp(sr - 0.25, 0, 1) : 0;
+    car.spinAngle = (car.spinAngle + (st.speed * dt) / 0.37) % (TAU * 500);
+    for (let i = 0; i < car.wheels.length; i++) {
+      const w = car.wheels[i];
+      w.spin.rotation.x = car.spinAngle;
+      if (w.front) w.pivot.rotation.y = -st.steer * 0.42;
+    }
+    car.wheelSpin.rotation.z = -st.steer * 2.1;
+    const braking = !!st.braking || st.speed < -0.1;
+    car.tailMat.color.setHex(braking ? 0xff9ec0 : 0xe01f4c);
+    const boosting = !!st.boosting;
+    if (boosting !== car.boostVisible) {
+      car.boostVisible = boosting;
+      car.flames[0].visible = boosting;
+      car.flames[1].visible = boosting;
+    }
+    if (boosting) {
+      const flick = 0.82 + 0.26 * Math.sin((this.time || 0) * 67 + rig.num) + 0.12 * Math.sin((this.time || 0) * 41 + 1.3);
+      car.flames[0].scale.set(1, 1, flick);
+      car.flames[1].scale.set(1, 1, flick * 0.94);
+      const pulse = 1.35 + 0.25 * Math.sin((this.time || 0) * 50);
+      car.exhaustGlows[0].scale.setScalar(pulse);
+      car.exhaustGlows[1].scale.setScalar(pulse);
+    } else {
+      car.exhaustGlows[0].scale.setScalar(1);
+      car.exhaustGlows[1].scale.setScalar(1);
+    }
+  }
+
+  // Remote cars: ~100 ms interpolation (MpSession.sampleRemote), wreck burst,
+  // low-health smoke and flashing respawn protection.
+  _updateRemotes(dt) {
+    const mp = this.mpSession;
+    const rigs = this.remoteRigs;
+    if (!mp || this.mode !== 'race') {
+      for (let i = 0; i < rigs.length; i++) if (rigs[i]) rigs[i].car.root.visible = false;
+      return;
+    }
+    const now = mp.now();
+    const st = this._remoteSt;
+    const H = CONFIG.multiplayer.health;
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i];
+      if (!rig || !rig.active) continue;
+      if (!mp.sampleRemote(i, now, st, false)) {
+        rig.car.root.visible = false;
+        continue;
+      }
+      if (st.wrecked) {
+        if (!rig._prevWrecked) {
+          rig._prevWrecked = true;
+          this._wreckBurst(st.x, st.z, rig.glow, true);
+        }
+        rig.car.root.visible = false;
+        if (!this.lowFx) {
+          rig.smokeAcc += dt * 16;
+          while (rig.smokeAcc >= 1) {
+            rig.smokeAcc -= 1;
+            this._smokePuff(st.x, st.z, 0.8);
+          }
+        }
+        continue;
+      }
+      if (rig._prevWrecked) {
+        rig._prevWrecked = false;
+        rig.smokeAcc = 0;
+        // Respawning flash in the player's colour.
+        const n = this.lowFx ? 4 : 12;
+        for (let k = 0; k < n; k++) {
+          const a = Math.random() * TAU;
+          const sp = 1.5 + Math.random() * 3.5;
+          this.sparks.emit(
+            st.x + (Math.random() - 0.5) * 0.8, 0.3 + Math.random() * 0.9, st.z + (Math.random() - 0.5) * 0.8,
+            Math.cos(a) * sp, 1 + Math.random() * 2.4, Math.sin(a) * sp,
+            rig.glow.r * 1.6 + 0.3, rig.glow.g * 1.6 + 0.3, rig.glow.b * 1.6 + 0.3,
+            0.3 + Math.random() * 0.3, 2, -3
+          );
+        }
+      }
+      rig.car.root.visible = !(st.protected && ((Math.floor(now / 100) & 1) === 1));
+      this._placeRemoteCar(rig, st, dt, now);
+      if (st.health < H.low && !this.lowFx) {
+        rig.smokeAcc += dt * (10 + 14 * (1 - clamp(st.health / H.low, 0, 1)));
+        while (rig.smokeAcc >= 1) {
+          rig.smokeAcc -= 1;
+          this._smokePuff(st.x, st.z, 0.3);
+        }
+      }
+    }
+  }
+
+  _smokePuff(x, z, intensity) {
+    const g = this.smokeGrey;
+    const shade = 0.35 + 0.45 * intensity;
+    this.puffs.emit(
+      x + (Math.random() - 0.5) * 0.9, 0.55 + Math.random() * 0.5, z + (Math.random() - 0.5) * 0.9,
+      (Math.random() - 0.5) * 1.4, 1.0 + Math.random() * 1.6 + intensity, (Math.random() - 0.5) * 1.4,
+      g.r * shade, g.g * shade, g.b * shade, 0.55 + Math.random() * 0.5, 1.7, -1.2
+    );
+  }
+
+  _wreckBurst(x, z, glow, remote) {
+    if (this.mode !== 'race') return;
+    this.shake = Math.min(CONFIG.camera.shakeMax, Math.max(this.shake, 0.22));
+    const o = this.wreckOrange;
+    const n = this.lowFx ? 14 : remote ? 34 : 46;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const sp = 3 + Math.random() * 8;
+      const hot = Math.random() < 0.5;
+      this.sparks.emit(
+        x + (Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.8,
+        Math.cos(a) * sp, 1.5 + Math.random() * 6, Math.sin(a) * sp,
+        hot ? o.r * 2.2 + 0.4 : glow.r * 1.8 + 0.3,
+        hot ? o.g * 2.2 + 0.3 : glow.g * 1.8 + 0.3,
+        hot ? o.b * 2.2 + 0.2 : glow.b * 1.8 + 0.3,
+        0.4 + Math.random() * 0.55, 1.7, -9
+      );
+    }
+    const puffs = this.lowFx ? 6 : 20;
+    for (let i = 0; i < puffs; i++) {
+      const a = Math.random() * TAU;
+      const sp = 1 + Math.random() * 3.4;
+      const shade = i % 3 === 0 ? 1 : 0.4;
+      const g = this.smokeGrey;
+      this.puffs.emit(
+        x + (Math.random() - 0.5) * 1.1, 0.4 + Math.random() * 0.9, z + (Math.random() - 0.5) * 1.1,
+        Math.cos(a) * sp, 1 + Math.random() * 2.6, Math.sin(a) * sp,
+        g.r * shade, g.g * shade * 0.9, g.b * shade, 0.8 + Math.random() * 0.9, 1.5, -1.6
+      );
+    }
+  }
+
+  // Public: wreck burst (local car or remote). ev = { x, z, remote?, colour? }.
+  onWreck(ev) {
+    const glow = ev && ev.colour && ev.colour.r != null ? ev.colour : this.carColor;
+    this._wreckBurst(ev.x, ev.z, glow, !!ev.remote);
+  }
+
+  // Public: car-to-car bump sparks and camera shake (respects Low graphics).
+  onBump(ev) {
+    if (this.mode !== 'race') return;
+    const closing = ev.closing || 0;
+    const k = clamp(closing / 16, 0.25, 1);
+    const hard = (ev.damage || 0) > 0;
+    this.shake = Math.min(CONFIG.camera.shakeMax, Math.max(this.shake, (hard ? 0.17 : 0.075) * k));
+    if (!ev.fx) return;
+    const c = this.bumpSpark;
+    const n = Math.round((hard ? 18 : 8) * k * (this.lowFx ? 0.3 : 1));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const sp = 2 + Math.random() * (3 + closing * 0.25);
+      this.sparks.emit(
+        ev.x + (Math.random() - 0.5) * 0.5, 0.35 + Math.random() * 0.6, ev.z + (Math.random() - 0.5) * 0.5,
+        Math.cos(a) * sp, 1 + Math.random() * 3.4, Math.sin(a) * sp,
+        c.r * 2.0 + 0.3, c.g * 2.0 + 0.2, c.b * 2.0, 0.25 + Math.random() * 0.3, 2.0, -10
+      );
+    }
   }
 
   // 'far' (original chase), 'near' (closer chase) or 'driver' (cockpit).
@@ -1792,7 +2099,7 @@ export class Renderer {
     this.streaks.normal = 0;
     this.streaks.boost = 0;
     this.streaks.mesh.visible = false;
-    this.acc.puff = this.acc.spark = this.acc.boost = this.acc.wall = 0;
+    this.acc.puff = this.acc.spark = this.acc.boost = this.acc.wall = this.acc.smoke = 0;
     this.sparks.clear();
     this.puffs.clear();
     this._applyViewVisibility();
@@ -1805,6 +2112,8 @@ export class Renderer {
     const root = car.root;
     root.position.set(pose.x, CAR_Y, pose.z);
     root.rotation.y = pose.yaw;
+    // Wrecked cars are hidden behind their smoke; respawn protection flashes.
+    root.visible = !pose.wrecked && !(pose.protected && ((Math.floor((this.time || 0) * 10) & 1) === 1));
 
     const sr = clamp(Math.abs(pose.speed) / CONFIG.car.topSpeed, 0, 1.2);
     const rollTarget = clamp(
@@ -2130,6 +2439,27 @@ export class Renderer {
       }
     }
 
+    // Low-health smoke from under the bonnet (online play; none on Low graphics).
+    const H = CONFIG.multiplayer.health;
+    if (pose.health != null && pose.health < H.low && !pose.wrecked && !this.lowFx) {
+      const sev = 1 - clamp(pose.health / H.low, 0, 1);
+      acc.smoke += dt * (9 + 14 * sev);
+      const g = this.smokeGrey;
+      while (acc.smoke >= 1) {
+        acc.smoke -= 1;
+        const shade = 0.3 + 0.35 * sev + Math.random() * 0.15;
+        this.puffs.emit(
+          pose.x + fx * 0.9 + (Math.random() - 0.5) * 0.5, 0.75 + Math.random() * 0.3,
+          pose.z + fz * 0.9 + (Math.random() - 0.5) * 0.5,
+          tvx * 0.35 + (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 1.6,
+          tvz * 0.35 + (Math.random() - 0.5) * 1.6,
+          g.r * shade, g.g * shade, g.b * shade, 0.5 + Math.random() * 0.45, 1.8, -1.4
+        );
+      }
+    } else {
+      acc.smoke = 0;
+    }
+
     // Wall scrape sparks.
     if (pose.wallContact && speedAbs > 5) {
       acc.wall += dt * 64 * fxK;
@@ -2252,6 +2582,7 @@ export class Renderer {
     this.scenery.lmBeam.material.opacity = 0.075 + 0.03 * Math.sin(time * 2.1);
 
     this._fx(dt, pose);
+    this._updateRemotes(dt);
     this._updateSpeedStreaks(dt, pose);
     this.gl.render(this.scene, this.camera);
   }

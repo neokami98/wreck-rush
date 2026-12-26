@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export const CONFIG = {
   physics: {
@@ -110,7 +110,65 @@ export const CONFIG = {
     boostGain: 0.24,
     hitGain: 0.22,
     chimeGain: 0.2,
+    bumpGain: 0.3,          // car-to-car hits (v0.5)
+    wreckGain: 0.34,
+    countdownGain: 0.15,
     bpm: 122,
+  },
+
+  // Online multiplayer (v0.5): host star, up to 4 phones, 3 laps on the same track.
+  multiplayer: {
+    maxPlayers: 4,
+    codeLength: 4,
+    codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no 0/O/1/I/L
+    peerPrefix: 'wreckrush-neon-', // app prefix on the PeerJS id: prefix + code
+    joinTimeoutMs: 10000,      // no connection within 10 s -> clear message
+    silentMs: 10000,           // player silent for 10 s -> removed
+    pingMs: 900,               // ping + clock sync interval
+    rosterMs: 1000,            // roster / ping refresh
+    countdown: 3,              // synced 3-2-1
+    countdownLeadMs: 350,      // delivery margin before the "3" appears
+    stateHz: 25,               // car states per second (20-30) on the fast channel
+    progressHz: 8,             // race progress packets per second
+    interpDelay: 0.1,          // ~100 ms remote car interpolation buffer
+    collisionLead: 0.04,       // extra forward prediction for contact checks (link latency)
+    maxExtrapolation: 0.15,    // short prediction when packets are late
+    finishGrace: 30,           // seconds after the winner before the race ends
+    standingsMs: 220,          // host position broadcast interval
+    grid: {
+      slots: 4,
+      back: 9,                 // front row distance behind the start line (m)
+      rowSpacing: 5.6,         // rear row sits this far further back (m)
+      side: 2.8,               // lateral offset from the centreline (m)
+    },
+    // Car-to-car contact. Two collision circles per car, gentle pushes.
+    bump: {
+      radius: 1.02,            // collision circle radius (m)
+      circleOffset: 0.95,      // front / rear circle offset along heading (m)
+      pushShare: 0.5,          // share of overlap pushed out per step
+      maxPushPerStep: 0.2,     // position fix cap per 60 Hz step (no teleporting)
+      impulseShare: 0.36,      // share of closing speed bounced back per car
+      maxImpulse: 5.5,         // m/s cap on one bump impulse
+      solidSpeed: 5,           // closing speed (m/s) for a solid hit
+      hardSpeed: 12,           // closing speed (m/s) for a hard high-speed ram
+      rammerMargin: 0.6,       // m/s; closer than this = head-on (both rammers)
+      rammerMarginShare: 0.08,
+      victimSolidDamage: 4,    // solid hit: car that was hit
+      rammerSolidDamage: 0,    // solid hit: rammer
+      victimHardDamage: 10,    // hard ram: car that was hit
+      rammerHardDamage: 5,     // hard ram: rammer
+      pairCooldown: 1.0,       // same pair can damage at most once per second
+      reconcileSeconds: 0.35,  // window to top up a hit if the other phone saw it harder
+      noDamageSeconds: 3.0,    // no damage in the first 3 s of the race
+      fxSpeed: 2.2,            // closing speed that makes sparks / impact sound
+      fxCooldown: 0.3,         // min seconds between contact fx for one pair
+    },
+    health: {
+      max: 100,
+      low: 30,                 // below this: smoke
+      wreckRespawn: 3.0,       // seconds wrecked before respawning on track
+      protection: 2.0,         // seconds of flashing protection after respawn
+    },
   },
 
   // Speed streaks near the screen edges only: a few faint ones near base top
@@ -208,6 +266,7 @@ export const CONFIG = {
     legacyMusicKey: 'wr_music_on_v1', // v0.3 on/off toggles, read once to migrate
     legacySoundKey: 'wr_sound_on_v1',
     hintSeenKey: 'wr_hint_seen_v1',
+    nicknameKey: 'wr_nickname_v1',
   },
 };
 

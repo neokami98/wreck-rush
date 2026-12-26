@@ -288,6 +288,42 @@ export class AudioEngine {
     this._noise(t, 0.16, A.hitGain * 0.9 * k, { dest: this.sfxBus, type: 'highpass', freq: 900 });
   }
 
+  // Car-to-car hits (v0.5 online). closing = closing speed in m/s.
+  onBump(closing) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const k = clamp((closing || 4) / 18, 0.25, 1);
+    const dest = this.sfxBus;
+    this._tone('triangle', 150, 60, t, 0.16, A.bumpGain * k * 0.8, { dest });
+    this._noise(t, 0.14, A.bumpGain * k, { dest, type: 'bandpass', freq: 1400, freqEnd: 500, q: 0.9 });
+  }
+
+  onWreck() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const dest = this.sfxBus;
+    this._tone('sawtooth', 180, 38, t, 0.55, A.wreckGain, { dest, filter: 900 });
+    this._noise(t, 0.6, A.wreckGain, { dest, type: 'lowpass', freq: 1500, freqEnd: 180 });
+    this._noise(t, 0.28, A.wreckGain * 0.5, { dest, type: 'highpass', freq: 2600 });
+  }
+
+  // Synced countdown beep; final = the GO tone.
+  onCountdown(final) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const dest = this.sfxBus;
+    const g = A.countdownGain;
+    if (final) {
+      this._tone('square', 880, 880, t, 0.32, g, { dest, filter: 3000 });
+      this._tone('triangle', 1320, 1320, t, 0.36, g * 0.8, { dest });
+    } else {
+      this._tone('square', 440, 440, t, 0.16, g, { dest, filter: 2200 });
+    }
+  }
+
   onLap(newOverall) {
     const ctx = this.ctx;
     if (!ctx) return;

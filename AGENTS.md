@@ -23,7 +23,7 @@ Smooth and quick to respond, lowest practical latency, quality over quantity, fu
 
 ## Files
 index.html, style.css, and in js/:
-config.js (every tunable number and VERSION), main.js (menu, lobby, screens, pause, settings, hint), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), powerups.js, net.js (host, join, messages), render.js (scene, camera views, shortcut guides, effects, graphics quality), hud.js (HUD, minimap, overlays, settings panel), audio.js (Web Audio synth: engine, effects, music).
+config.js (every tunable number and VERSION), main.js (menu, lobby, screens, pause, settings, hint), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), modes/mp.js (online session: host star, lobby, join, countdown, standings, finishers, results), modes/mp-rules.js (pure online rules: state encode/decode, RemoteTrack interpolation, ContactResolver bumps), net.js (PeerJS wrapper + negotiated fast car-state channel), powerups.js (not built yet), render.js (scene, camera views, remote cars, effects, graphics quality), hud.js (HUD, minimap, overlays, lobby, results, settings panel), audio.js (Web Audio synth: engine, effects, music).
 Create a file only when it is needed.
 More maps and modes will be added later: keep map data, mode rules, cars and power-ups separate.
 
@@ -47,7 +47,8 @@ More maps and modes will be added later: keep map data, mode rules, cars and pow
 - Touch: small camera and pause buttons in the HUD next to fullscreen. Camera view and graphics can also be picked in Settings.
 - Multi-touch must work. Block page scroll, zoom and text selection. Respect screen safe areas. Touch-dragging a settings slider must work (the global touchmove block leaves sliders alone).
 - Show "rotate your phone" in portrait. Keep the screen awake during a race. Offer fullscreen where supported.
-- Pause (Resume, Restart, Settings, Menu) freezes the race clock, physics and engine sound.
+- Pause (Resume, Restart, Settings, Menu) freezes the race clock, physics and engine sound. Solo only.
+- Online pause cannot freeze a multiplayer race: the menu is titled RACE MENU and offers Resume, Settings and Leave race only (no Restart, no Menu). The race keeps running while it is open; the local car ignores steering/brake input until Resume/Enter/Esc. Settings opened from it stays online and closing Settings returns to the pause menu.
 - Settings panel opens from the menu and the pause screen. During a race it stays paused; closing Settings returns to the Pause screen. Esc closes Settings first. Enter does not start/resume while Settings is open.
 - Show a short skippable first-race hint once (steer with left thumb, hold right to drift, release to boost).
 
@@ -68,7 +69,7 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - At normal top speed only a few faint streaks fade in (from `normalMinShare` 0.82 of top speed); during drift boost the full burst shows, brighter, longer and faster. Tunables in `CONFIG.speedFx`. Off on Low graphics.
 
 ## Sound and music
-- Web Audio only (js/audio.js), no audio files: synth engine pitch follows speed, drift hiss, wall scrape, drift-boost whoosh, wall hit, lap and finish chimes.
+- Web Audio only (js/audio.js), no audio files: synth engine pitch follows speed, drift hiss, wall scrape, drift-boost whoosh, wall hit, lap and finish chimes; online adds car-to-car bump thud (`onBump`), wreck crunch (`onWreck`) and 3-2-1-GO beeps (`onCountdown`).
 - Driving synth music loop, raised and balanced so it is clearly heard at full speed (v0.4: music bus `musicLevel` 0.5; engine, drift and scrape gains lowered to 0.02–0.05 / 0.075 / 0.06). Boost, hit and chime effects stay prominent.
 - Settings has Music and Effects volume sliders (0–100%, 0 = OFF) instead of on/off toggles, remembered in localStorage (`wr_music_vol_v1`, `wr_sfx_vol_v1`; old v0.3 `wr_music_on_v1` / `wr_sound_on_v1` are read once for migration). Audio starts on the first tap or key press and is silent when the tab is hidden.
 - Synth levels and BPM live in `CONFIG.audio`.
@@ -79,9 +80,23 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Shortcut rules: wider and gentler entry/exit so a new player can take it at speed without braking; a clean run saves 2–3 s per lap (~2.5 s in simulation), a scraping run saves little or nothing (loses time). A warning sign sits at least 3 s before the turn at top speed (138 m ≈ 3.48 s at 39.6 m/s), glowing amber arrows lead into it on the road from 120 m before the fork (≈ 3.03 s), and a lit gate marks the entrance. Keep the split/join free of hard-edged patches and keep arches clear of the mouths. Tune by simulation, not guesswork.
 - Lap counting uses ordered checkpoints, so cutting and reversing cannot count. The shortcut is a valid route with its own checkpoint handling.
 - Finish screen shows total time, race best lap and all-time best lap. Bump `trackVersion` in map data whenever the track changes so stored best laps reset. Old best laps are per map id + track version (`wr_best_lap_<mapId>_v<trackVersion>`); the v0.4 track is v3, so v0.3 best laps no longer show.
-- Lobby: Host gets a short code; friends choose Join and enter it. Everyone picks a colour and taps Ready; host starts.
-- Synchronised 3-2-1 countdown. After the winner finishes, others get 30 seconds. Results screen with Rematch.
 - Solo time trial for practice and testing.
+
+## Online race (v0.5)
+- Menu: Solo, Host, Join. Nickname (10 chars, remembered in `wr_nickname_v1`, default "Racer"); same colour picker as solo. Host gets a 4-character room code (alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, no ambiguous 0/O/1/I/L). PeerJS id is `wreckrush-neon-` + code; show the code, never the raw id.
+- Lobby: player rows with name, car colour, READY/NOT READY/NEXT RACE, HOST tag, and ping in ms for others (refreshed every `rosterMs`). Guests pick a free colour and tap READY/CANCEL READY. Host START is enabled only with 2-4 players and every guest ready (host need not be ready); host leaving returns guests to the menu. Guests can LEAVE from the lobby/results; host leaving the results returns guests to the menu too.
+- Clear join messages: wrong code ("No room with that code…"), full room, different VERSION (shows both versions, refuse join), no connection within 10 s (`joinTimeoutMs`, suggests same Wi-Fi or hotspot), online service unreachable, PeerJS missing. The 10 s join timeout must tick even though the guest is still on the menu screen.
+- A guest joining mid-race waits in the lobby ("RACE IN PROGRESS — YOU WILL JOIN THE NEXT RACE", NEXT RACE tag, READY hidden) until the host starts a rematch.
+- Start: synced 3-2-1-GO! countdown (`countdown` 3 s, `countdownLeadMs` delivery margin, guest clock offset from host ping/sync messages). Cars start on a 2x2 grid behind the line (`grid.slots`, `back` 9 m, `rowSpacing` 5.6 m, `side` 2.8 m); slots follow num order (host 0 front-left). 3 laps on the same track, each phone drives its own car. HUD shows health bar, live position (e.g. 2nd/4), countdown, lap toast for own car, "NAME LEFT/LOST CONNECTION" toasts.
+- Finish: each phone's race rules decide its own laps/finish; a finished car coasts (no input) and sends its total + lap times on the reliable channel. Results appear `finishGrace` 30 s after the first finisher or when everyone has finished; anyone still racing is DNF. Results list place, colour, name, total time or DNF. Host sees REMATCH (returns everyone to the lobby); guests see "Waiting for the host to start a rematch…".
+- Disconnects: guest LEAVE or link close removes them for everyone; a guest silent for `silentMs` 10 s is removed (fast car states also count as alive). The race continues. If the host leaves or is silent for 10 s, guests return to the menu with a message ("Host left the room." / "Host stopped responding…"). A host never times itself out. Each online session owns its own `Net`, so a delayed close from an old session cannot tear down a retry (e.g. `id-taken`).
+
+## Damage and bumps (v0.5)
+- 100 health, HUD bar. Solo stays at full health; walls only slow (never damage). No power-ups or attacks yet (Shots/Mines/etc. remain for the next batch).
+- Car-to-car contact: two collision circles per car (`bump.radius` 1.02, `circleOffset` 0.95). Direction for push/bounce comes from the car-to-car axis (not the circle-pair normal). Gentle push capped at `maxPushPerStep` 0.2 m per 60 Hz step; soft bounce `impulseShare` 0.36 of closing speed capped at `maxImpulse` 5.5 m/s. No sticking, spin-outs or teleporting; remote cars are not moved by the local phone (only its own car is pushed, other phones do the same for theirs).
+- Rammer: whoever closes faster; closer than `rammerMargin` 0.6 m/s or `rammerMarginShare` 8% of closing speed (whichever is larger) is a head-on. Closing speed ≥ `solidSpeed` 5 m/s: victim 4 (`victimSolidDamage`), rammer 0. ≥ `hardSpeed` 12 m/s: victim 10 (`victimHardDamage`), rammer 5 (`rammerHardDamage`). Head-on: both take the victim value. Same pair can damage at most once per `pairCooldown` 1 s; none in the first `noDamageSeconds` 3 s; protection blocks both dealing and taking damage.
+- Each phone decides damage to its own car. After taking a local damaging hit it sends a reliable `bump` report (closing speed + its role) so the other phone can take its own side even if its view of the contact missed it; `ContactResolver.resolveReported` still checks protection, the 3 s window and the cooldown, tops up a lighter hit only within `reconcileSeconds` 0.35 s, and never moves the car.
+- Effects: closing ≥ `fxSpeed` 2.2 m/s triggers sparks, impact sound and small camera shake on both phones (per-pair `fxCooldown` 0.3 s; Low graphics cuts sparks to ~30%). Below `health.low` 30 the car smokes (local and remote). At 0: wreck burst + sound, car hidden/wrecked for `wreckRespawn` 3 s, then respawns on the nearest centreline point facing forward with full health and `protection` 2 s of flashing protection (no damage dealt or taken).
 
 ## Power-ups (picked up on track, hold 2)
 - Boost: 2 s burst of speed
@@ -91,22 +106,21 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Repair: +50 health
 Pickups sit in rows at fixed points so nobody goes without. Cars that fall behind get a gentle speed help.
 
-## Damage
-100 health. Shots, mines, hard wall hits and heavy car contact reduce it. Below 30 the car smokes. At 0 it is wrecked, respawns on track after 3 s and is protected for 2 s.
+## Damage (planned additions with power-ups)
+100 health. Hard wall hits should not damage in V1 (walls only slow); Shots, Mines and heavy car contact will reduce health with power-ups. Below 30 the car smokes. At 0 it is wrecked, respawns on track after 3 s and is protected for 2 s. (v0.5 implements the shared health/wreck/respawn/protection system and car-to-car bump damage above.)
 
 ## Networking
-- Star layout: friends connect to the host; the host relays.
-- Each phone decides its own car's movement, health, and whether it was hit.
-- The host decides pickups, countdown, positions and results.
-- Car states 20-30 times a second on a second WebRTC data channel: negotiated, ordered:false, maxRetransmits:0, created on PeerJS's underlying peerConnection. Drop stale packets by sequence number.
-- Fire, hit, pickup and race events on the reliable channel.
-- Remote cars: about 100 ms interpolation buffer, short prediction if data is late.
-- A player who drops is removed. If the host drops, the race ends and everyone returns to the menu.
-- Refuse a join if VERSION differs. Show VERSION on the menu.
+- Star layout: friends connect to the host; the host relays. PeerJS 1.5.5 (exact version, CDN script tag setting `window.Peer`) is only used for signalling and the reliable lobby/event channel.
+- Each phone decides its own car's movement, health and whether it was hit. The host decides the lobby, picks, countdown time, pickups (later), positions, finishers and results.
+- Car states 20-30 times a second (`stateHz` 25): a second WebRTC data channel created on PeerJS's underlying `peerConnection` with `negotiated: true`, `ordered: false`, `maxRetransmits: 0` (label `wr-fast`, id 7). Guest→host states are relayed by the host. Drop stale packets by sequence number (`RemoteTrack.push` rejects `seq <= lastSeq`; states are packed arrays via `mp-rules.js`). Race progress packets (8 Hz) ride the same fast channel for ranking. The host's own car state is stored on its player record.
+- Remote cars: about `interpDelay` 100 ms interpolation buffer, `maxExtrapolation` 0.15 s of short prediction if data is late. Local contact checks sample remotes `collisionLead` 0.04 s ahead to compensate link latency.
+- Reliable channel: lobby/roster, pick, ping/pong, clock sync (sync/syncAck), start, finished, leave, bump reports, closed/removed events.
+- A player who drops or is silent for 10 s is removed and others continue. If the host drops or is silent for 10 s, the race ends for the guests and everyone returns to the menu with a message. Refuse a join if VERSION differs or the room is full. Show VERSION on the menu, HUD and join errors.
+- `js/modes/mp.js` (MpSession) is transport- and clock-injectable; keep it free of DOM/PeerJS so the Node simulation can run the same session code over a fake network (`opts.net`, `opts.now`, `opts.track`).
 
 ## Batches (V1)
 1. Driving: car, track, touch and keyboard controls, camera views, speed, lap timer, Web Audio sound/music, pause, GitHub Pages. (Built; now being improved.)
-2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch.
+2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch. (Built in v0.5, plus health and bump damage; power-ups/attacks not yet.)
 3. Combat and polish: power-ups, health, wreck and respawn, sound, effects, menus, time trial.
 
 ## After V1 (do not build yet)

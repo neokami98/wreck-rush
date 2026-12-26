@@ -5,6 +5,9 @@ import MAP from './maps/neon-loop.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { RaceMode } from './modes/race.js';
+import { MpSession, generateCode, sanitizeCode, sanitizeName, sanitizeColour } from './modes/mp.js';
+import { ContactResolver } from './modes/mp-rules.js';
+import { Net } from './net.js';
 import { Input } from './input.js';
 import { Hud, formatTime } from './hud.js';
 import { Renderer } from './render.js';
@@ -109,8 +112,8 @@ function boot() {
   const hud = new Hud(track, {
     onColour: (index) => setColour(index),
     onCamera: () => cycleCameraView(),
-    onPause: () => pauseRace(),
-    onResume: () => resumeRace(),
+    onPause: () => (state === 'mp' ? pauseOnline() : pauseRace()),
+    onResume: () => (state === 'mp' ? resumeOnline() : resumeRace()),
     onRestart: () => startRace(),
     onPauseMenu: () => toMenu(),
     onOpenSettings: () => openSettings(),
@@ -119,6 +122,19 @@ function boot() {
     onSfxVolume: (v) => setSoundVolume(v),
     onCameraSelect: (name) => selectCameraView(name),
     onGraphicsSelect: (q) => setGraphics(q),
+    onNickname: (v) => onNickname(v),
+    onNicknameCommitted: () => onNicknameCommitted(),
+    onHost: () => hostOnline(),
+    onJoin: () => openJoin(),
+    onJoinGo: () => submitJoin(),
+    onJoinBack: () => cancelJoin(),
+    onLobbyReady: () => lobbyReady(),
+    onLobbyColour: (i) => lobbyColour(i),
+    onLobbyStart: () => lobbyStart(),
+    onLobbyLeave: () => leaveOnline(),
+    onRematch: () => rematchOnline(),
+    onResultsLeave: () => leaveOnline(),
+    onLeaveRace: () => leaveOnline(),
   });
   hud.setVersion(VERSION);
 
@@ -141,6 +157,23 @@ function boot() {
     renderer.setCarColor(index);
     hud.setColour(index);
     writeRaw(CONFIG.storage.carColorKey, index);
+  }
+
+  // ---- nickname (remembered; shown in online lobby, cars and results)
+  let nick = readString(CONFIG.storage.nicknameKey) || '';
+  nick = String(nick).replace(/\s+/g, ' ').slice(0, 10);
+  hud.setNickname(nick);
+  function onNickname(v) {
+    nick = String(v == null ? '' : v).replace(/\s+/g, ' ').slice(0, 10);
+    writeRaw(CONFIG.storage.nicknameKey, nick.trim());
+  }
+  function onNicknameCommitted() {
+    nick = sanitizeName(nick, '');
+    hud.setNickname(nick);
+    writeRaw(CONFIG.storage.nicknameKey, nick);
+  }
+  function nickname() {
+    return sanitizeName(nick, 'Racer');
   }
 
   // ---- graphics quality ('high' default, 'low' for weaker phones)
@@ -188,7 +221,8 @@ function boot() {
   let cameraView = viewOrder.indexOf(savedView) >= 0 ? savedView : 'far';
 
   function syncCameraBody() {
-    document.body.classList.toggle('cam-driver', cameraView === 'driver' && state === 'race');
+    const onlineRace = state === 'mp' && mp && (mp.phase === 'race' || mp.phase === 'countdown');
+    document.body.classList.toggle('cam-driver', cameraView === 'driver' && (state === 'race' || onlineRace));
   }
 
   function applyCameraView(name, announce) {
@@ -200,7 +234,9 @@ function boot() {
   }
 
   function cycleCameraView() {
-    if (state !== 'race' || paused || race.finishShown) return;
+    const solo = state === 'race' && !paused && !race.finishShown;
+    const online = state === 'mp' && mp && mp.phase === 'race' && !paused;
+    if (!solo && !online) return;
     const next = viewOrder[(viewOrder.indexOf(cameraView) + 1) % viewOrder.length];
     applyCameraView(next, true);
     writeRaw(CONFIG.storage.cameraViewKey, next);
@@ -209,7 +245,7 @@ function boot() {
   // Chosen from the settings panel (menu or pause screen).
   function selectCameraView(name) {
     if (!CONFIG.camera.views[name]) return;
-    if (state === 'race' && !paused) return;
+    if ((state === 'race' || state === 'mp') && !paused) return;
     applyCameraView(name, false);
     writeRaw(CONFIG.storage.cameraViewKey, name);
   }
@@ -272,7 +308,10 @@ function boot() {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && wantWake && state === 'race' && !race.finished) requestWake();
+    if (document.hidden || !wantWake) return;
+    const soloRace = state === 'race' && !race.finished;
+    const onlineRace = state === 'mp' && mp && (mp.phase === 'race' || mp.phase === 'countdown');
+    if (soloRace || onlineRace) requestWake();
   });
 
   // ---- fullscreen (offered where supported)
@@ -344,6 +383,7 @@ function boot() {
   }
 
   function startRace() {
+    if (state === 'mp') return;
     if (document.body.classList.contains('portrait-lock')) return;
     paused = false;
     settingsOpen = false;
@@ -380,6 +420,7 @@ function boot() {
   }
 
   function toMenu() {
+    if (state === 'mp') return;
     paused = false;
     settingsOpen = false;
     releaseWake();
@@ -392,9 +433,531 @@ function boot() {
     input.clear();
   }
 
+  // ---- online multiplayer (v0.5): host star via PeerJS, car states phone-to-phone
+  // Each session creates its own Net so a delayed close from an old session can
+  // never tear down the next one (for example after an id-taken retry).
+  const resolver = new ContactResolver();
+  let activeSession = null;
+  let mp = null; // online UI/race state while state === 'mp'
+  let hostTries = 0;
+  const remScratch = [];
+  for (let i = 0; i < 4; i++) {
+    remScratch.push({
+      num: i, x: 0, z: 0, yaw: 0, speed: 0, speedKmh: 0, steer: 0, slipAngle: 0, slip: 0,
+      drifting: false, driftTime: 0, boosting: false, boostTime: 0, braking: false,
+      wallContact: 0, wallSide: 0, longAccel: 0, health: 100, wrecked: false,
+      protected: false, finished: false, s: 0, lapsDone: 0,
+    });
+  }
+  const remotesBuf = [];
+
+  function findPlayer(list, num) {
+    if (!list) return null;
+    for (let i = 0; i < list.length; i++) if (list[i].num === num) return list[i];
+    return null;
+  }
+
+  function joinErrorText(err) {
+    const code = err && err.code;
+    if (code === 'not-found') return 'No room with that code. Check the code on the host screen.';
+    if (code === 'full') return 'That room is full (' + (err.max || CONFIG.multiplayer.maxPlayers) + ' players max).';
+    if (code === 'version') {
+      return 'Different game version (host v' + err.hostVersion + ', you v' + err.yourVersion + '). Both phones need v' + VERSION + '.';
+    }
+    if (code === 'timeout') return 'No connection within 10 s. Use the same Wi-Fi or a phone hotspot, then try again.';
+    if (code === 'server') return 'Could not reach the online service. Check your connection and try again.';
+    if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
+    if (code === 'host-closed') return 'Host closed the room.';
+    return 'Could not connect (' + (code || 'error') + '). Try again.';
+  }
+
+  function hostErrorText(err) {
+    const code = err && err.code;
+    if (code === 'server') return 'Could not host — the online service is unreachable. Check your connection and try again.';
+    if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
+    return 'Could not host a room (' + (code || 'error') + '). Try again.';
+  }
+
+  function cleanupSession(s) {
+    if (!s) return;
+    if (activeSession === s) activeSession = null;
+    s.onError = s.onClosed = s.onLobby = s.onStart = s.onStandings = s.onFinisher = null;
+    s.onRemovePlayer = s.onResults = s.onHostReady = s.onRemoteBump = null;
+    try { s.leave(); } catch (err) { /* ignore */ }
+  }
+
+  // Stop any online race and return to the solo menu (optionally with a message).
+  function endOnlineToMenu(message) {
+    releaseWake();
+    paused = false;
+    settingsOpen = false;
+    mp = null;
+    resetRace();
+    car.interpolate(0, pose);
+    renderer.clearRacePlayers();
+    renderer.setMpSession(null);
+    renderer.setCarColor(colour);
+    renderer.enterMenu(pose);
+    hud.setPos(0, 0);
+    hud.setMpNote('');
+    hud.setCountdown('', false, false);
+    hud.hidePause();
+    hud.setBest(race.bestLap);
+    hud.showMenu();
+    hud.setMenuMessage(message || '');
+    state = 'menu';
+    syncCameraBody();
+  }
+
+  function leaveOnline() {
+    const s = activeSession;
+    if (!s && state !== 'mp') return;
+    cleanupSession(s);
+    endOnlineToMenu('');
+  }
+
+  function enterLobbyView(s, lst) {
+    releaseWake();
+    paused = false;
+    settingsOpen = false;
+    mp = { phase: 'lobby', selfNum: s.selfNum, players: lst.players, state: lst, results: null };
+    resetRace();
+    car.interpolate(0, pose);
+    renderer.clearRacePlayers();
+    renderer.setMpSession(null);
+    const self = findPlayer(lst.players, s.selfNum);
+    renderer.setCarColor(self ? self.colour : colour);
+    renderer.enterMenu(pose);
+    hud.setPos(0, 0);
+    hud.setMpNote('');
+    hud.setCountdown('', false, false);
+    hud.hidePause();
+    hud.showLobby(lst);
+    state = 'mp';
+    syncCameraBody();
+    input.clear();
+    accumulator = 0;
+  }
+
+  function wireSession(s) {
+    s.onError = (err) => {
+      if (s !== activeSession) return;
+      if (s.role === 'guest') {
+        cleanupSession(s);
+        hud.setJoinStatus(joinErrorText(err), '');
+        return;
+      }
+      if (err && err.code === 'id-taken' && hostTries < 3) {
+        hostTries++;
+        cleanupSession(s);
+        startHost();
+        return;
+      }
+      cleanupSession(s);
+      endOnlineToMenu(hostErrorText(err));
+    };
+
+    s.onClosed = (info) => {
+      if (s !== activeSession) return;
+      cleanupSession(s);
+      const reason = info && info.reason;
+      let msg = 'Host left the room — returned to the menu.';
+      if (reason === 'host-silent') msg = 'Host stopped responding — returned to the menu.';
+      else if (reason === 'removed') msg = 'Removed from the race — connection lost.';
+      endOnlineToMenu(msg);
+    };
+
+    s.onLobby = (lst) => {
+      if (s !== activeSession || !lst) return;
+      if (lst.phase === 'lobby') {
+        const sameLobby = mp && mp.phase === 'lobby';
+        if (!sameLobby) {
+          enterLobbyView(s, lst);
+          return;
+        }
+        mp.state = lst;
+        mp.players = lst.players;
+        const self = findPlayer(lst.players, s.selfNum);
+        if (self) renderer.setCarColor(self.colour);
+        hud.showLobby(lst);
+      } else {
+        // Waiting guest while the current race finishes.
+        if (!mp) mp = { phase: 'waiting', selfNum: s.selfNum, players: lst.players, results: null };
+        mp.phase = 'waiting';
+        mp.state = lst;
+        paused = false;
+        settingsOpen = false;
+        if (state !== 'mp') {
+          state = 'mp';
+          renderer.enterMenu(pose);
+          syncCameraBody();
+        }
+        hud.showLobby(lst);
+      }
+    };
+
+    s.onStart = (info) => {
+      if (s !== activeSession) return;
+      beginOnlineRace(s, info);
+    };
+
+    s.onStandings = (st) => {
+      if (s !== activeSession || !mp) return;
+      const total = st.total || mp.total || 0;
+      mp.place = st.place | 0;
+      mp.total = total;
+      if (mp.place >= 1) hud.setPos(mp.place, total);
+      else hud.setPos(0, 0);
+    };
+
+    s.onFinisher = (f) => {
+      if (s !== activeSession || !mp) return;
+      if (f.num === mp.selfNum) {
+        hud.toast(f.place === 1 ? 'YOU WIN!' : 'FINISHED ' + hud._ordinal(f.place).toUpperCase(), true);
+      } else {
+        hud.toast(String(f.name || 'RACER').toUpperCase() + ' ' + hud._ordinal(f.place).toUpperCase(), f.place === 1);
+      }
+    };
+
+    s.onRemovePlayer = (info) => {
+      if (s !== activeSession || !mp || !info || info.num === mp.selfNum) return;
+      if (mp.phase === 'race') {
+        const what = info.reason === 'silent' ? ' LOST CONNECTION' : ' LEFT';
+        hud.toast(String(info.name || 'RACER').toUpperCase() + what, false);
+      }
+    };
+
+    s.onRemoteBump = (info) => {
+      if (s !== activeSession || !mp || mp.phase !== 'race' || !info) return;
+      resolver.raceTime = race.raceTime;
+      const bevs = resolver.resolveReported(car, info.from, info);
+      for (let i = 0; i < bevs.length; i++) {
+        const ev = bevs[i];
+        renderer.onBump(ev);
+        audio.onBump(ev.closing);
+      }
+    };
+
+    s.onResults = (info) => {
+      if (s !== activeSession || !mp) return;
+      mp.phase = 'results';
+      mp.results = info.results;
+      paused = false;
+      settingsOpen = false;
+      releaseWake();
+      hud.hidePause();
+      syncCameraBody();
+      hud.showMpResults(info.results, mp.selfNum, s.role === 'host', '');
+    };
+  }
+
+  function startHost() {
+    const s = new MpSession({ role: 'host', net: new Net(), track });
+    activeSession = s;
+    wireSession(s);
+    const code = generateCode();
+    s.host(code, { name: nickname(), colour: sanitizeColour(colour) });
+    enterLobbyView(s, s._lobbyState());
+  }
+
+  function hostOnline() {
+    if (state !== 'menu' || activeSession) return;
+    hud.setMenuMessage('');
+    audio.unlock();
+    hostTries = 0;
+    startHost();
+  }
+
+  function openJoin() {
+    if (state !== 'menu' || activeSession) return;
+    hud.setMenuMessage('');
+    audio.unlock();
+    hud.showJoin();
+  }
+
+  // Back from the join panel: also cancel a connection attempt still pending.
+  function cancelJoin() {
+    const s = activeSession;
+    if (s && s.role === 'guest') cleanupSession(s);
+    hud.hideJoin();
+  }
+
+  function submitJoin() {
+    if (activeSession) return;
+    const raw = hud.elJoinCode ? hud.elJoinCode.value : '';
+    const code = sanitizeCode(raw);
+    if (code.length !== CONFIG.multiplayer.codeLength) {
+      hud.setJoinStatus('Type the ' + CONFIG.multiplayer.codeLength + '-character room code.', 'info');
+      return;
+    }
+    hud.setJoinStatus('Connecting to room ' + code + '…', 'info');
+    const s = new MpSession({ role: 'guest', net: new Net(), track });
+    activeSession = s;
+    wireSession(s);
+    s.join(code, { name: nickname(), colour: sanitizeColour(colour) });
+  }
+
+  function selfLobbyPlayer() {
+    const s = activeSession;
+    if (!s) return null;
+    if (s.role === 'host') return findPlayer(s.players, 0);
+    return findPlayer(s.players, s.selfNum);
+  }
+
+  function lobbyReady() {
+    const s = activeSession;
+    if (!s || !mp || mp.phase !== 'lobby') return;
+    const p = selfLobbyPlayer();
+    if (!p || p.waiting) return;
+    if (s.role === 'host') s.hostPick({ ready: !p.ready });
+    else s.guestPick({ ready: !p.ready });
+  }
+
+  function lobbyColour(i) {
+    const s = activeSession;
+    if (!s || !mp || mp.phase !== 'lobby') return;
+    if (s.role === 'host') s.hostPick({ colour: i });
+    else s.guestPick({ colour: i });
+  }
+
+  function lobbyStart() {
+    const s = activeSession;
+    if (!s || s.role !== 'host' || !mp || mp.phase !== 'lobby') return;
+    s.hostStart();
+  }
+
+  function rematchOnline() {
+    const s = activeSession;
+    if (!s || s.role !== 'host' || !mp || mp.phase !== 'results') return;
+    s.hostRematch();
+  }
+
+  function beginOnlineRace(s, info) {
+    if (s !== activeSession) return;
+    const players = [];
+    const src = (info && info.players) || [];
+    for (let i = 0; i < src.length; i++) {
+      players.push({ num: src[i].num, name: src[i].name, colour: src[i].colour, grid: src[i].grid });
+    }
+    const me = findPlayer(players, s.selfNum);
+    const selfColour = me ? me.colour : sanitizeColour(colour);
+    const slot = me && me.grid != null ? me.grid : 0;
+    car.placeOnGrid(track, slot);
+    car.interpolate(0, pose);
+    race.reset();
+    resolver.reset();
+    mp = {
+      phase: 'countdown', selfNum: s.selfNum, players, selfName: nickname(),
+      atLocal: info && info.atLocal != null ? info.atLocal : s.now(),
+      goUntil: 0, started: false, finishedSent: false, results: null, selfColour,
+      place: 0, total: players.length, countNum: -1, stateAcc: 0, wasWrecked: false,
+    };
+    paused = false;
+    settingsOpen = false;
+    accumulator = 0;
+    input.clear();
+    renderer.setCarColor(selfColour);
+    renderer.setRacePlayers(players, s.selfNum);
+    renderer.setMpSession(s);
+    renderer.enterRace(pose);
+    hud.setPos(0, players.length);
+    hud.setMpNote('GET READY');
+    hud.setCountdown('', false, false);
+    hud.showMpRace();
+    state = 'mp';
+    syncCameraBody();
+    requestWake();
+    audio.unlock();
+    maybeAutoFullscreen();
+    maybeShowHint();
+  }
+
+  function sendLocalState(s) {
+    s.sendLocalState({
+      x: car.x, z: car.z, yaw: car.yaw, speed: car.speed, steer: car.steer,
+      slip: car.slipAngle, health: car.health, s: car.s, lapsDone: race.lapTimes.length,
+      drifting: car.drifting, boosting: car.boostTime > 0, braking: car.braking,
+      wrecked: car.wrecked, protected: car.protectTimer > 0,
+      wall: !!car.wallContact, finished: race.finished, started: race.started,
+    });
+  }
+
+  // Per-frame online timers: session housekeeping, synced 3-2-1 countdown,
+  // and sending our car state at stateHz (also on the grid during countdown).
+  function updateOnline(nowMs, frameDt) {
+    const s = activeSession;
+    if (!s) return;
+    s.update();
+    if (state !== 'mp' || !mp || s !== activeSession) return;
+
+    if (mp.phase === 'countdown') {
+      const left = mp.atLocal - nowMs;
+      if (left > 0) {
+        const num = Math.max(1, Math.min(CONFIG.multiplayer.countdown, Math.ceil(left / 1000)));
+        if (num !== mp.countNum) {
+          mp.countNum = num;
+          hud.setCountdown(String(num), false, true);
+          audio.onCountdown(false);
+        }
+      } else {
+        mp.phase = 'race';
+        mp.started = true;
+        mp.goUntil = nowMs + 900;
+        mp.countNum = 0;
+        accumulator = 0;
+        last = performance.now();
+        hud.setCountdown('GO!', true, true);
+        hud.setMpNote('');
+        audio.onCountdown(true);
+      }
+    } else if (mp.phase === 'race' && mp.goUntil && nowMs >= mp.goUntil) {
+      mp.goUntil = 0;
+      hud.setCountdown('', false, false);
+    } else if (mp.phase === 'results') {
+      return;
+    }
+
+    if (frameDt > 0 && (mp.phase === 'countdown' || (mp.phase === 'race' && mp.started))) {
+      mp.stateAcc += frameDt;
+      const interval = 1 / CONFIG.multiplayer.stateHz;
+      if (mp.stateAcc >= interval) {
+        mp.stateAcc = Math.min(mp.stateAcc - interval, interval);
+        sendLocalState(s);
+      }
+    }
+  }
+
+  // One fixed 60 Hz step for an online race: local car authority + contact
+  // against sampled remote cars + race rules + health/respawn.
+  function stepOnline(h) {
+    const s = activeSession;
+    if (!s || !mp || mp.phase !== 'race') return;
+    const H = CONFIG.multiplayer.health;
+    events.length = 0;
+    const prevS = car.s;
+
+    if (car.wrecked) {
+      car.prevX = car.x;
+      car.prevZ = car.z;
+      car.prevYaw = car.yaw;
+      car.prevS = prevS;
+      car.speed = 0;
+    } else if (race.finished) {
+      stepInput.steer = 0;
+      stepInput.brake = false;
+      stepInput.coast = true;
+      car.step(h, stepInput, track, events);
+    } else {
+      // While the pause menu is open online, the race goes on but our car
+      // ignores controls so nobody steers by accident from the menu.
+      stepInput.steer = paused ? 0 : input.state.steer;
+      stepInput.brake = paused ? false : input.state.brake;
+      stepInput.coast = false;
+      car.step(h, stepInput, track, events);
+    }
+
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.type === 'wallHit') {
+        renderer.onWallHit(ev);
+        audio.onWallHit(ev.impact);
+      } else if (ev.type === 'driftBoost') {
+        renderer.onDriftBoost();
+        audio.onDriftBoost();
+        if (!race.finished) hud.toast('BOOST!', true);
+      }
+    }
+
+    const hpRes = car.updateHealth(h, track, H);
+    if (hpRes === 'respawned') {
+      mp.wasWrecked = false;
+      hud.toast('BACK ON TRACK', false);
+    }
+
+    // Car-to-car contact: local (authoritative) car vs remote cars.
+    if (!car.wrecked) {
+      remotesBuf.length = 0;
+      const nums = s.remoteNums();
+      const nowMs = s.now();
+      for (let i = 0; i < nums.length; i++) {
+        const num = nums[i];
+        const o = remScratch[num];
+        if (!o) continue;
+        if (s.sampleRemote(num, nowMs, o, true)) {
+          o.num = num;
+          remotesBuf.push(o);
+        }
+      }
+      if (remotesBuf.length) {
+        resolver.raceTime = race.raceTime;
+        const bevs = resolver.resolve(car, track, remotesBuf);
+        for (let i = 0; i < bevs.length; i++) {
+          const ev = bevs[i];
+          renderer.onBump(ev);
+          audio.onBump(ev.closing);
+          if (ev.damage > 0) {
+            // Let the other phone take its side of the damage even if its own
+            // view of the contact was delayed.
+            s.sendBump(ev.num, {
+              closing: ev.closing,
+              role: ev.headOn ? 'headon' : (ev.rammer ? 'rammer' : 'victim'),
+            });
+          }
+        }
+      }
+    }
+
+    if (car.wrecked) {
+      if (!mp.wasWrecked) {
+        mp.wasWrecked = true;
+        renderer.onWreck({ x: car.x, z: car.z });
+        audio.onWreck();
+      }
+    } else {
+      mp.wasWrecked = false;
+    }
+
+    race.step(h, prevS, car.s);
+    for (let i = 0; i < race.events.length; i++) {
+      const ev = race.events[i];
+      if (ev.type === 'started') {
+        hud.toast('LAP 1', false);
+      } else if (ev.type === 'lap') {
+        audio.onLap(ev.newOverall);
+        if (ev.newOverall) hud.toast('NEW BEST LAP! ' + formatTime(ev.time), true);
+        else if (ev.newRaceBest) hud.toast('BEST LAP ' + formatTime(ev.time), false);
+        else hud.toast('LAP ' + ev.lap + ' · ' + formatTime(ev.time), false);
+      } else if (ev.type === 'bestLap') {
+        writeNumber(bestLapKey, ev.value);
+      } else if (ev.type === 'finished') {
+        audio.onFinish();
+        if (!mp.finishedSent) {
+          mp.finishedSent = true;
+          s.localFinished(race.totalTime, race.lapTimes);
+        }
+      }
+    }
+  }
+
+  function pauseOnline() {
+    if (state !== 'mp' || !mp || paused) return;
+    if (mp.phase !== 'race' && mp.phase !== 'countdown') return;
+    paused = true;
+    settingsOpen = false;
+    input.clear();
+    hud.showPause(true);
+  }
+
+  function resumeOnline() {
+    if (state !== 'mp' || !paused) return;
+    paused = false;
+    settingsOpen = false;
+    hud.hidePause();
+  }
+
   // ---- settings panel (menu or pause; closing returns to pause during a race)
   function openSettings() {
-    if (state !== 'menu' && !(state === 'race' && paused)) return;
+    if (state !== 'menu' && !((state === 'race' || state === 'mp') && paused)) return;
     settingsOpen = true;
     hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
     hud.setGraphics(graphics);
@@ -413,10 +976,15 @@ function boot() {
   document.getElementById('menu-btn').addEventListener('click', () => toMenu());
 
   window.addEventListener('keydown', (e) => {
-    if (!document.getElementById('error-box').classList.contains('hidden')) return;
+    const box = document.getElementById('error-box');
+    if (box && !box.classList.contains('hidden')) return;
+    const tgt = e.target;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
     if (e.repeat) return;
     if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (state === 'race' && !paused && !race.finishShown) {
+      const soloOk = state === 'race' && !paused && !race.finishShown;
+      const mpOk = state === 'mp' && mp && mp.phase === 'race' && !paused;
+      if (soloOk || mpOk) {
         e.preventDefault();
         cycleCameraView();
       }
@@ -432,6 +1000,10 @@ function boot() {
         e.preventDefault();
         if (paused) resumeRace();
         else pauseRace();
+      } else if (state === 'mp' && mp && (mp.phase === 'race' || mp.phase === 'countdown')) {
+        e.preventDefault();
+        if (paused) resumeOnline();
+        else pauseOnline();
       }
       return;
     }
@@ -439,6 +1011,8 @@ function boot() {
     if (settingsOpen) return;
     if (document.body.classList.contains('portrait-lock')) return;
     if (state === 'menu') {
+      if (activeSession) return;
+      if (hud.elJoin && !hud.elJoin.classList.contains('hidden')) return;
       e.preventDefault();
       startRace();
     } else if (state === 'race' && race.finishShown) {
@@ -447,6 +1021,9 @@ function boot() {
     } else if (state === 'race' && paused) {
       e.preventDefault();
       resumeRace();
+    } else if (state === 'mp' && paused) {
+      e.preventDefault();
+      resumeOnline();
     }
   });
 
@@ -512,12 +1089,28 @@ function boot() {
     const hidden = document.hidden;
     const portrait = document.body.classList.contains('portrait-lock');
     const realDt = dt;
-    if (paused || hidden || portrait) dt = 0;
+    const online = state === 'mp';
+    const frozen = hidden || portrait || (!online && paused);
+    if (frozen) dt = 0;
+
+    // Online housekeeping runs on wall time even when the tab is hidden. A
+    // guest still connecting from the menu also needs its join timeout ticked.
+    if (activeSession && (online || activeSession.phase === 'joining')) {
+      updateOnline(activeSession.now(), dt);
+    }
+    const mpPhase = mp ? mp.phase : 'lobby';
 
     // Audio: engine / drift / scrape follow the car; silent in menu, pause
-    // and when the tab is hidden.
+    // and when the tab is hidden. Online the race keeps running while the
+    // pause/leave menu is open, so the engine stays live.
     const a = audioState;
-    a.active = state === 'race' && !paused && !race.finished && !hidden && !portrait;
+    if (state === 'race') {
+      a.active = !paused && !race.finished && !hidden && !portrait;
+    } else if (online) {
+      a.active = mpPhase === 'race' && !hidden && !portrait && !car.wrecked && !race.finished;
+    } else {
+      a.active = false;
+    }
     a.speed = pose.speed;
     a.boosting = !!pose.boosting;
     a.drifting = !!pose.drifting;
@@ -537,6 +1130,7 @@ function boot() {
       const alpha = accumulator / stepH;
       car.interpolate(alpha, pose);
 
+      hudInfo.mp = false;
       hudInfo.lap = race.lap;
       hudInfo.laps = track.lapCount;
       hudInfo.time = race.time;
@@ -549,6 +1143,50 @@ function boot() {
       hudInfo.yaw = pose.yaw;
       hud.update(hudInfo);
       renderer.frame(dt, clock, pose, 'race');
+    } else if (online) {
+      if (mp && mp.phase === 'race') {
+        if (!frozen) {
+          accumulator += dt;
+          let n = 0;
+          while (accumulator >= stepH && n < 8) {
+            accumulator -= stepH;
+            n++;
+            stepOnline(stepH);
+            if (!mp || mp.phase !== 'race') break;
+          }
+          if (accumulator > stepH * 2) accumulator = 0;
+        }
+        const alpha = frozen ? 1 : Math.min(1, accumulator / stepH);
+        car.interpolate(alpha, pose);
+      }
+      pose.health = car.health;
+      pose.wrecked = car.wrecked;
+      pose.protected = car.protectTimer > 0;
+      pose.protectTimer = car.protectTimer;
+      pose.respawnTimer = car.respawnTimer;
+
+      if (mp && (mp.phase === 'race' || mp.phase === 'countdown')) {
+        hudInfo.mp = true;
+        hudInfo.lap = race.lap;
+        hudInfo.laps = track.lapCount;
+        hudInfo.time = race.time;
+        hudInfo.bestLap = race.bestLap;
+        hudInfo.lastLap = race.lastLap;
+        hudInfo.speedKmh = pose.speedKmh;
+        hudInfo.boosting = !!pose.boosting;
+        hudInfo.x = pose.x;
+        hudInfo.z = pose.z;
+        hudInfo.yaw = pose.yaw;
+        hudInfo.health = car.health;
+        hudInfo.maxHealth = car.maxHealth;
+        hudInfo.wrecked = car.wrecked;
+        hudInfo.respawnTimer = car.respawnTimer;
+        hudInfo.protected = car.protectTimer > 0;
+        hudInfo.protectTimer = car.protectTimer;
+        hud.update(hudInfo);
+      }
+      const rmode = mpPhase === 'lobby' || mpPhase === 'waiting' ? 'idle' : 'race';
+      renderer.frame(dt, clock, pose, rmode);
     } else {
       accumulator = 0;
       renderer.frame(dt, clock, pose, 'idle');
