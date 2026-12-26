@@ -87,7 +87,10 @@ export class MpSession {
     this._nextSync = 0;
     this._syncBurst = 3;
     this._clockAt = -1e9;
+    this._joinStart = 0;
     this._joinDeadline = 0;
+    this._joinAttempt = 0;
+    this._joinToken = 0;
     this._hostPhase = 'lobby';
 
     // Callbacks (assigned by main.js / the simulation):
@@ -677,44 +680,101 @@ export class MpSession {
       name: sanitizeName(profile.name),
       colour: sanitizeColour(profile.colour, this.colourCount),
     };
-    this._joinDeadline = this.now() + this.cfg.joinTimeoutMs;
-    this._hostSeen = this.now();
+    this._joinStart = this.now();
+    this._joinAttempt = 0;
+    this._joinToken = 0;
+    this._startJoinAttempt();
+    return this;
+  }
 
+  // Total wait and attempt count for the menu's "Connecting..." line.
+  joinProgress() {
+    if (this.role !== 'guest' || this.phase !== 'joining') return null;
+    const attempts = this._joinAttempts();
+    const total = Math.round((this.cfg.joinTimeoutMs * attempts) / 1000);
+    const elapsed = Math.min(total, Math.max(0, Math.floor((this.now() - this._joinStart) / 1000)));
+    return { attempt: this._joinAttempt, attempts, elapsed, total };
+  }
+
+  _joinAttempts() {
+    return Math.max(1, this.cfg.joinAttempts || 1);
+  }
+
+  _startJoinAttempt() {
+    if (this.closed || this.phase !== 'joining') return;
+    const attempts = this._joinAttempts();
+    this._joinAttempt++;
+    const token = ++this._joinToken;
+    const now = this.now();
+    const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * attempts;
+    this._joinDeadline = Math.min(now + this.cfg.joinTimeoutMs, totalEnd);
+    this._hostSeen = now;
+    this._welcomed = false;
+    this.link = null;
+    this._room = null;
+    const current = () => !this.closed && this.phase === 'joining' && this._joinToken === token;
+    let room = null;
     try {
-      this._room = this.net.join(code, {
+      room = this.net.join(this.code, {
         onOpen: (link) => {
-          if (this.closed) return;
+          if (this.closed || this._joinToken !== token) {
+            try { link.close(); } catch (err) { /* ignore */ }
+            return;
+          }
+          if (this.phase !== 'joining') return;
           this.link = link;
           link.lastSeen = this.now();
-          link.onMessage = (msg) => this._onGuestMessage(msg);
-          link.onFast = (msg) => this._onGuestFast(msg);
+          link.onMessage = (msg) => { if (this._joinToken === token) this._onGuestMessage(msg); };
+          link.onFast = (msg) => { if (this._joinToken === token) this._onGuestFast(msg); };
           link.onClose = () => {
-            if (this.closed) return;
-            if (this.phase === 'joining') this._failJoin({ code: 'host-closed' });
+            if (this.closed || this._joinToken !== token) return;
+            if (this.phase === 'joining') this._attemptFailed({ code: 'host-closed' });
             else this._hostLost('Host closed the room.', 'host-left');
           };
           this._helloAt = this.now();
           link.send({ t: 'hello', version: this.version, name: this.profile.name, colour: this.profile.colour });
         },
         onError: (err) => {
-          if (!this.closed && this.phase === 'joining') this._failJoin(err);
+          if (current()) this._attemptFailed(err);
         },
         onClose: () => {
-          if (this.closed) return;
-          if (this.phase === 'joining') this._failJoin({ code: 'host-closed' });
-          else this._hostLost('Host closed the room.', 'host-left');
+          if (current()) this._attemptFailed({ code: 'host-closed' });
         },
       });
     } catch (err) {
-      this._failJoin({ code: (err && err.code) || 'unknown' });
+      if (current()) this._attemptFailed({ code: (err && err.code) || 'unknown' });
+      return;
     }
-    return this;
+    // A synchronous failure/retry inside net.join() already tore down the net.
+    if (!this.closed && this._joinToken === token) this._room = room;
+  }
+
+  // A timed-out or dropped handshake retries with a clean connection; wrong
+  // code, full room, version mismatch and service errors fail straight away.
+  _attemptFailed(err) {
+    if (this.closed || this.phase !== 'joining') return;
+    const code = err && err.code;
+    const attempts = this._joinAttempts();
+    const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * attempts;
+    const retryable = code === 'timeout' || code === 'host-closed';
+    if (retryable && this._joinAttempt < attempts && this.now() < totalEnd) {
+      this._joinToken++;
+      this._teardownNet(); // close the failed attempt completely before the next
+      this._startJoinAttempt();
+      return;
+    }
+    this._failJoin(err);
   }
 
   _teardownNet() {
     const link = this.link;
     this.link = null;
-    if (link) { try { link.close(); } catch (err) { /* ignore */ } }
+    if (link) {
+      link.onMessage = null;
+      link.onFast = null;
+      link.onClose = null;
+      try { link.close(); } catch (err) { /* ignore */ }
+    }
     const room = this._room;
     this._room = null;
     if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
@@ -1029,7 +1089,7 @@ export class MpSession {
 
   _guestUpdate(now) {
     if (this.phase === 'joining') {
-      if (now >= this._joinDeadline) this._failJoin({ code: 'timeout' });
+      if (now >= this._joinDeadline) this._attemptFailed({ code: 'timeout' });
       return;
     }
     if (!this._welcomed) return;
@@ -1098,6 +1158,7 @@ export class MpSession {
 
   leave() {
     if (this.closed) return;
+    const wasJoining = this.role === 'guest' && (this.phase === 'joining' || !this._welcomed);
     this.closed = true;
     this.phase = 'left';
     if (this.role === 'host') {
@@ -1121,22 +1182,21 @@ export class MpSession {
           if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
         },
       }, 200);
-    } else {
+    } else if (!wasJoining && this.link) {
       const link = this.link;
       this.link = null;
-      if (link) {
-        link.send({ t: 'leave' });
-        const room = this._room;
-        this._room = null;
-        const net = this.net;
-        setTimeout(() => {
-          try { link.close(); } catch (err) { /* ignore */ }
-          if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
-          if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
-        }, 140);
-      } else {
-        this._teardownNet();
-      }
+      link.send({ t: 'leave' });
+      const room = this._room;
+      this._room = null;
+      const net = this.net;
+      setTimeout(() => {
+        try { link.close(); } catch (err) { /* ignore */ }
+        if (room && room.close) { try { room.close(); } catch (err) { /* ignore */ } }
+        if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
+      }, 140);
+    } else {
+      // Back while joining cancels immediately: no timers, no further retries.
+      this._teardownNet();
     }
   }
 }

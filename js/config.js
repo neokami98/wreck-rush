@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 
 export const CONFIG = {
   physics: {
@@ -134,7 +134,8 @@ export const CONFIG = {
       ],
       sdpSemantics: 'unified-plan',
     },
-    joinTimeoutMs: 20000,
+    joinTimeoutMs: 20000,      // per-attempt join wait (3 attempts = 60 s total)
+    joinAttempts: 3,           // automatic join attempts
     silentMs: 10000,           // player silent for 10 s -> removed
     pingMs: 900,               // fast channel round-trip probes
     pingWeight: 0.2,

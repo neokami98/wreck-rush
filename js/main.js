@@ -317,9 +317,7 @@ function boot() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !wantWake) return;
-    const soloRace = state === 'race' && !race.finished;
-    const onlineRace = state === 'mp' && mp && (mp.phase === 'race' || mp.phase === 'countdown');
-    if (soloRace || onlineRace) requestWake();
+    requestWake();
   });
 
   // ---- fullscreen (offered where supported)
@@ -448,6 +446,7 @@ function boot() {
   let activeSession = null;
   let mp = null; // online UI/race state while state === 'mp'
   let hostTries = 0;
+  let joinProgressKey = '';
   const remScratch = [];
   for (let i = 0; i < 4; i++) {
     remScratch.push({
@@ -472,7 +471,10 @@ function boot() {
     if (code === 'version') {
       return 'Different game version (host v' + err.hostVersion + ', you v' + err.yourVersion + '). Both phones need v' + VERSION + '.';
     }
-    if (code === 'timeout') return 'No connection after 20 s. Your network may be blocking a direct connection. Try mobile data.';
+    if (code === 'timeout') {
+      const total = Math.round((CONFIG.multiplayer.joinTimeoutMs * CONFIG.multiplayer.joinAttempts) / 1000);
+      return 'No connection after ' + total + ' s. Your network may be blocking a direct connection. Try mobile data.';
+    }
     if (code === 'server') return 'Could not reach the online service. Check your connection and try again.';
     if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
     if (code === 'host-closed') return 'Host closed the room.';
@@ -525,7 +527,7 @@ function boot() {
   }
 
   function enterLobbyView(s, lst) {
-    releaseWake();
+    requestWake();
     paused = false;
     settingsOpen = false;
     mp = { phase: 'lobby', selfNum: s.selfNum, players: lst.players, state: lst, results: null };
@@ -552,6 +554,7 @@ function boot() {
       if (s !== activeSession) return;
       if (s.role === 'guest') {
         cleanupSession(s);
+        joinProgressKey = '';
         hud.setJoinStatus(joinErrorText(err), '');
         return;
       }
@@ -601,6 +604,7 @@ function boot() {
           syncCameraBody();
         }
         hud.showLobby(lst);
+        requestWake();
       }
     };
 
@@ -652,7 +656,7 @@ function boot() {
       mp.results = info.results;
       paused = false;
       settingsOpen = false;
-      releaseWake();
+      requestWake();
       hud.hidePause();
       syncCameraBody();
       hud.showMpResults(info.results, mp.selfNum, s.role === 'host', '');
@@ -683,10 +687,24 @@ function boot() {
     hud.showJoin();
   }
 
+  // "Connecting... 12 s · attempt 2/3" while a guest waits for a room.
+  function tickJoinProgress(s) {
+    if (!s || s.role !== 'guest' || !s.joinProgress) return;
+    const p = s.joinProgress();
+    if (!p) return;
+    const text = 'Connecting... ' + p.elapsed + ' s · attempt ' + p.attempt + '/' + p.attempts;
+    if (text === joinProgressKey) return;
+    joinProgressKey = text;
+    hud.setJoinStatus(text, 'info');
+  }
+
   // Back from the join panel: also cancel a connection attempt still pending.
   function cancelJoin() {
     const s = activeSession;
-    if (s && s.role === 'guest') cleanupSession(s);
+    if (s && s.role === 'guest') {
+      cleanupSession(s);
+      joinProgressKey = '';
+    }
     hud.hideJoin();
   }
 
@@ -695,14 +713,16 @@ function boot() {
     const raw = hud.elJoinCode ? hud.elJoinCode.value : '';
     const code = sanitizeCode(raw);
     if (code.length !== CONFIG.multiplayer.codeLength) {
+      joinProgressKey = '';
       hud.setJoinStatus('Type the ' + CONFIG.multiplayer.codeLength + '-character room code.', 'info');
       return;
     }
-    hud.setJoinStatus('Connecting to room ' + code + '…', 'info');
     const s = new MpSession({ role: 'guest', net: new Net(), track });
     activeSession = s;
     wireSession(s);
+    joinProgressKey = '';
     s.join(code, { name: nickname(), colour: sanitizeColour(colour) });
+    tickJoinProgress(s);
   }
 
   function selfLobbyPlayer() {
@@ -1113,6 +1133,7 @@ function boot() {
     // guest still connecting from the menu also needs its join timeout ticked.
     if (activeSession && (online || activeSession.phase === 'joining')) {
       updateOnline(activeSession.now());
+      if (!online) tickJoinProgress(activeSession);
     }
     const mpPhase = mp ? mp.phase : 'lobby';
 

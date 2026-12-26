@@ -555,7 +555,7 @@ export class Hud {
           li.appendChild(dot);
           const nm = document.createElement('span');
           nm.className = 'lobby-name';
-          nm.textContent = p.name + (p.num === selfNum ? ' (YOU)' : '') + (p.isHost ? ' · HOST' : '');
+          nm.textContent = p.name + (p.num === selfNum ? ' (YOU)' : '');
           li.appendChild(nm);
           const tag = document.createElement('span');
           if (p.waiting) {

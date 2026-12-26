@@ -14,6 +14,23 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+const TEXT_INPUT_TYPES = new Set([
+  'text', 'search', 'email', 'number', 'password', 'tel', 'url',
+  'date', 'datetime-local', 'month', 'time', 'week',
+]);
+
+// Text fields take keyboard input; sliders (range inputs) are not text fields.
+function isTextField(target) {
+  if (!target || !target.tagName) return false;
+  if (target.tagName === 'TEXTAREA') return true;
+  if (target.isContentEditable) return true;
+  if (target.tagName === 'INPUT') {
+    const type = String(target.type || 'text').toLowerCase();
+    return TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
 export class Input {
   constructor({ steerZone, brakeButton, steerButtons }) {
     this.steerZone = steerZone;
@@ -36,6 +53,7 @@ export class Input {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
+    this._onFocusIn = this._onFocusIn.bind(this);
     this._onSteerDown = this._onSteerDown.bind(this);
     this._onSteerMove = this._onSteerMove.bind(this);
     this._onSteerUp = this._onSteerUp.bind(this);
@@ -50,6 +68,7 @@ export class Input {
     window.addEventListener('keydown', this._onKeyDown, { passive: false });
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
+    document.addEventListener('focusin', this._onFocusIn);
 
     const sz = this.steerZone;
     sz.addEventListener('pointerdown', this._onSteerDown);
@@ -85,6 +104,7 @@ export class Input {
   _onKeyDown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!HANDLED_KEYS.has(e.code)) return;
+    if (isTextField(e.target)) return;
     e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
@@ -94,6 +114,13 @@ export class Input {
   _onKeyUp(e) {
     if (!this.keys.has(e.code)) return;
     this.keys.delete(e.code);
+    this.update();
+  }
+
+  // A text field taking focus drops any driving keys still held from before.
+  _onFocusIn(e) {
+    if (!isTextField(e.target) || this.keys.size === 0) return;
+    this.keys.clear();
     this.update();
   }
 
