@@ -269,6 +269,100 @@ function makeSignTexture() {
   return canvasTexture(c, { anisotropy: 8 });
 }
 
+// Amber warning board: left chevrons + SHORTCUT. Aspect 1024:176 (~5.82:1).
+function makeShortcutSignTexture() {
+  const W = 1024, H = 176;
+  const c = makeCanvas(W, H);
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1a0c05');
+  bg.addColorStop(0.5, '#2c1606');
+  bg.addColorStop(1, '#160a04');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+
+  // Diagonal hazard stripes at both ends.
+  for (const x0 of [0, W - 74]) {
+    g.save();
+    g.beginPath();
+    g.rect(x0, 0, 74, H);
+    g.clip();
+    g.fillStyle = '#ffd23d';
+    for (let k = -H; k < 74 + H; k += 44) {
+      g.beginPath();
+      g.moveTo(x0 + k, 0);
+      g.lineTo(x0 + k + 22, 0);
+      g.lineTo(x0 + k + 22 + H, H);
+      g.lineTo(x0 + k + H, H);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // Neon amber frame.
+  g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255, 210, 61, 0.95)';
+  g.lineWidth = 5;
+  g.strokeRect(8, 8, W - 16, H - 16);
+
+  // Left-pointing chevrons.
+  g.lineCap = 'round';
+  g.shadowColor = 'rgba(255, 170, 40, 0.95)';
+  g.shadowBlur = 22;
+  g.strokeStyle = '#ffb02e';
+  g.lineWidth = 20;
+  for (let i = 0; i < 3; i++) {
+    const cx = 168 + i * 52;
+    g.beginPath();
+    g.moveTo(cx + 24, 42);
+    g.lineTo(cx - 24, H / 2);
+    g.lineTo(cx + 24, H - 42);
+    g.stroke();
+  }
+
+  // Main title.
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'italic 900 96px system-ui, "Segoe UI", Arial, sans-serif';
+  g.shadowColor = 'rgba(255, 150, 30, 0.95)';
+  g.shadowBlur = 26;
+  g.fillStyle = '#ffd23d';
+  g.fillText('SHORTCUT', 640, H / 2 + 6);
+  g.shadowBlur = 0;
+  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(255, 250, 220, 0.85)';
+  g.strokeText('SHORTCUT', 640, H / 2 + 6);
+  return canvasTexture(c, { anisotropy: 8 });
+}
+
+// Two stacked forward chevrons, drawn once and reused by every road arrow.
+function makeArrowTexture() {
+  const W = 128, H = 256;
+  const c = makeCanvas(W, H);
+  const g = c.getContext('2d');
+  const chevron = (cy, h, lw) => {
+    g.lineJoin = 'miter';
+    g.lineCap = 'butt';
+    g.lineWidth = lw;
+    g.strokeStyle = '#ffd23d';
+    g.shadowColor = 'rgba(255, 160, 40, 0.95)';
+    g.shadowBlur = 18;
+    g.beginPath();
+    g.moveTo(W / 2 - 44, cy + h * 0.5);
+    g.lineTo(W / 2, cy - h * 0.5);
+    g.lineTo(W / 2 + 44, cy + h * 0.5);
+    g.stroke();
+    g.shadowBlur = 0;
+    g.lineWidth = lw * 0.34;
+    g.strokeStyle = 'rgba(255, 248, 210, 0.95)';
+    g.stroke();
+  };
+  chevron(88, 112, 34);
+  chevron(182, 112, 34);
+  return canvasTexture(c, { anisotropy: 4 });
+}
+
 function makeWindowTexture() {
   const W = 64, H = 128;
   const c = makeCanvas(W, H);
@@ -307,10 +401,10 @@ function ribbonGeometry(route, latA, yA, latB, yB, opts = {}) {
   const totalRows = rows + 1;
   const pos = new Float32Array(totalRows * 2 * 3);
   const uv = new Float32Array(totalRows * 2 * 2);
-  const col = opts.colors ? new Float32Array(totalRows * 2 * 3) : null;
+  const hasAlpha = !!opts.alphaColors;
+  const colComps = hasAlpha ? 4 : 3;
+  const col = opts.colors || opts.colorsAt ? new Float32Array(totalRows * 2 * colComps) : null;
   const vScale = opts.vScale || 1;
-  const ca = opts.colors && opts.colors.a;
-  const cb = opts.colors && opts.colors.b;
   const rowJ = (r) => {
     const j = r * step;
     return closed ? j % n : Math.min(n - 1, j);
@@ -325,8 +419,16 @@ function ribbonGeometry(route, latA, yA, latB, yB, opts = {}) {
     const uo = r * 4;
     uv[uo] = 0; uv[uo + 1] = v; uv[uo + 2] = 1; uv[uo + 3] = v;
     if (col) {
-      col[o] = ca.r; col[o + 1] = ca.g; col[o + 2] = ca.b;
-      col[o + 3] = cb.r; col[o + 4] = cb.g; col[o + 5] = cb.b;
+      const c = opts.colorsAt ? opts.colorsAt(j, r * step * route.spacing) : opts.colors;
+      const co = r * 2 * colComps;
+      col[co] = c.a.r; col[co + 1] = c.a.g; col[co + 2] = c.a.b;
+      const bo = co + colComps;
+      col[bo] = c.b.r; col[bo + 1] = c.b.g; col[bo + 2] = c.b.b;
+      if (hasAlpha) {
+        const al = c.alpha != null ? c.alpha : 1;
+        col[co + 3] = al;
+        col[bo + 3] = al;
+      }
     }
   }
   const keep = opts.skip ? new Uint8Array(totalRows) : null;
@@ -343,7 +445,7 @@ function ribbonGeometry(route, latA, yA, latB, yB, opts = {}) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (col) g.setAttribute('color', new THREE.BufferAttribute(col, colComps));
   g.setIndex(idx);
   return g;
 }
@@ -453,11 +555,30 @@ function buildTrackVisuals(scene, track, tex) {
   // Shortcut: narrower amber road with its own edges, walls and rails.
   if (sc) {
     const scColor = C.shortcutEdge;
+    // The shortcut road starts and ends as a soft overlay on the main road:
+    // its alpha fades in/out over the first/last metres (so its own paint
+    // lines and surface never begin at a hard cut), and its amber tint blends
+    // in from the main road's white tint only once it has begun to separate.
+    const white = new THREE.Color(1, 1, 1);
+    const amber = new THREE.Color(0xffe2a0);
+    const mix = new THREE.Color();
+    const fade = R.shortcutRoadFade;
+    const tintSpan = 30;
+    const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
     const roadSc = new THREE.Mesh(
-      ribbonGeometry(sc, -scHw, 0.058, scHw, 0.058, { closed: false, vScale: 12 }),
-      new THREE.MeshBasicMaterial({ map: tex.road, color: 0xffe2a0, side: THREE.DoubleSide })
+      ribbonGeometry(sc, -scHw, 0.058, scHw, 0.058, {
+        closed: false, vScale: 12, alphaColors: true,
+        colorsAt: (j, s) => {
+          const edge = Math.min(s, sc.length - s);
+          mix.copy(white).lerp(amber, smooth((edge - 3) / tintSpan));
+          return { a: mix, b: mix, alpha: smooth(edge / fade) };
+        },
+      }),
+      new THREE.MeshBasicMaterial({
+        map: tex.road, vertexColors: true, transparent: true, side: THREE.DoubleSide,
+      })
     );
-    roadSc.renderOrder = 0;
+    roadSc.renderOrder = -1;
     scene.add(roadSc);
 
     for (const side of [-1, 1]) {
@@ -583,6 +704,172 @@ function buildTrackVisuals(scene, track, tex) {
   }
 }
 
+// Sample a shortcut (open route) at arc length s. Writes into out like Track.sampleAt.
+function sampleRouteAt(route, s, out) {
+  const n = route.count;
+  const f = clamp(s / route.spacing, 0, n - 1 - 1e-6);
+  const i0 = Math.floor(f);
+  const i1 = Math.min(n - 1, i0 + 1);
+  const u = f - i0;
+  let tx = route.tx[i0] + (route.tx[i1] - route.tx[i0]) * u;
+  let tz = route.tz[i0] + (route.tz[i1] - route.tz[i0]) * u;
+  const len = Math.hypot(tx, tz) || 1;
+  tx /= len;
+  tz /= len;
+  out.x = route.x[i0] + (route.x[i1] - route.x[i0]) * u;
+  out.z = route.z[i0] + (route.z[i1] - route.z[i0]) * u;
+  out.tx = tx;
+  out.tz = tz;
+  out.nx = -tz;
+  out.nz = tx;
+  out.yaw = Math.atan2(tx, tz);
+  return out;
+}
+
+// Shortcut guidance: glowing chevrons on the road, an amber warning gantry
+// well before the turn, and a lit gate across the shortcut entrance.
+function buildShortcutGuides(scene, track, tex) {
+  const sc = track.shortcut;
+  if (!sc) return;
+  const hw = track.halfWidth;
+  const scHw = sc.halfWidth;
+  const pose = {};
+
+  // Which side of the main road the shortcut leaves on (+1 right, -1 left).
+  track.sampleAt(sc.sFrom, pose);
+  const probe = sampleRouteAt(sc, Math.min(24, sc.length * 0.25), {});
+  const side = (probe.x - pose.x) * pose.nx + (probe.z - pose.z) * pose.nz >= 0 ? 1 : -1;
+  const aim = -side * 0.1; // turns the chevrons slightly toward the mouth
+
+  // 1. Road arrows: a run of chevrons leading up to the fork, then two inside.
+  const arrows = [];
+  for (let s = sc.sFrom - R.shortcutArrowLead; s < sc.sFrom - 3; s += R.shortcutArrowEvery) {
+    track.sampleAt(s, pose);
+    const lat = side * hw * 0.56;
+    arrows.push({
+      x: pose.x + pose.nx * lat, z: pose.z + pose.nz * lat,
+      yaw: pose.yaw + aim, width: 3.1, length: 4.6,
+    });
+  }
+  for (const s of [4, 9.5]) {
+    if (s > sc.length - 8) continue;
+    sampleRouteAt(sc, s, pose);
+    arrows.push({ x: pose.x, z: pose.z, yaw: pose.yaw + aim * 0.4, width: 2.4, length: 3.5 });
+  }
+  {
+    const n = arrows.length;
+    const pos = new Float32Array(n * 4 * 3);
+    const uv = new Float32Array(n * 4 * 2);
+    const idx = [];
+    for (let i = 0; i < n; i++) {
+      const a = arrows[i];
+      const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+      const lx = fz, lz = -fx; // left of travel
+      const w = a.width * 0.5, l = a.length * 0.5;
+      const corners = [
+        [a.x - fx * l + lx * w, a.z - fz * l + lz * w],
+        [a.x - fx * l - lx * w, a.z - fz * l - lz * w],
+        [a.x + fx * l - lx * w, a.z + fz * l - lz * w],
+        [a.x + fx * l + lx * w, a.z + fz * l + lz * w],
+      ];
+      for (let k = 0; k < 4; k++) {
+        const o = i * 4 + k;
+        pos[o * 3] = corners[k][0];
+        pos[o * 3 + 1] = 0.078;
+        pos[o * 3 + 2] = corners[k][1];
+        uv[o * 2] = k === 0 || k === 3 ? 0 : 1;
+        uv[o * 2 + 1] = k < 2 ? 0 : 1;
+      }
+      const b = i * 4;
+      idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: tex.arrow, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      fog: false, toneMapped: false,
+    }));
+    mesh.renderOrder = 3;
+    scene.add(mesh);
+  }
+
+  const darkMat = new THREE.MeshStandardMaterial({ color: C.gantry, roughness: 0.5, metalness: 0.4 });
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: C.shortcutEdge, fog: false, toneMapped: false,
+    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  });
+
+  // 2. Amber warning gantry a few seconds before the fork.
+  {
+    track.sampleAt(sc.sFrom - R.shortcutSignLead, pose);
+    const grp = new THREE.Group();
+    grp.position.set(pose.x, 0, pose.z);
+    grp.rotation.y = pose.yaw;
+    const pillarLat = hw + 1.15;
+    const pillarGeo = new THREE.BoxGeometry(0.56, 6.5, 0.56);
+    for (const s of [-1, 1]) {
+      const pillar = new THREE.Mesh(pillarGeo, darkMat);
+      pillar.position.set(-s * pillarLat, 3.25, 0);
+      grp.add(pillar);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.09, 5.5, 0.09), glowMat);
+      trim.position.set(-s * (pillarLat - 0.33), 2.95, -0.3);
+      grp.add(trim);
+    }
+    const beamW = pillarLat * 2 + 0.56;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(beamW, 0.56, 0.62), darkMat);
+    beam.position.set(0, 6.35, 0);
+    grp.add(beam);
+    const beamTrim = new THREE.Mesh(new THREE.BoxGeometry(beamW - 1.6, 0.1, 0.1), glowMat);
+    beamTrim.position.set(0, 6.68, 0);
+    grp.add(beamTrim);
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.0, 1.89),
+      new THREE.MeshBasicMaterial({ map: tex.shortcutSign, fog: false, side: THREE.DoubleSide })
+    );
+    board.position.set(0, 5.12, -0.38);
+    board.rotation.y = Math.PI;
+    grp.add(board);
+    scene.add(grp);
+  }
+
+  // 3. Lit entrance gate across the shortcut itself.
+  {
+    sampleRouteAt(sc, R.shortcutGateInset, pose);
+    const grp = new THREE.Group();
+    grp.position.set(pose.x, 0, pose.z);
+    grp.rotation.y = pose.yaw;
+    const pillarLat = scHw + 1.08;
+    const H = 5.25;
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.44, H + 0.42, 0.44), darkMat);
+      post.position.set(-s * pillarLat, (H + 0.42) / 2, 0);
+      grp.add(post);
+      for (const off of [-0.24, 0.24]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.09, H, 0.09), glowMat);
+        strip.position.set(-s * pillarLat + off, H / 2 + 0.2, -0.27);
+        grp.add(strip);
+      }
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(pillarLat * 2 + 0.44, 0.5, 0.5), darkMat);
+    beam.position.set(0, H + 0.25, 0);
+    grp.add(beam);
+    const beamGlow = new THREE.Mesh(new THREE.BoxGeometry(pillarLat * 2 + 0.5, 0.11, 0.12), glowMat);
+    beamGlow.position.set(0, H + 0.55, -0.27);
+    grp.add(beamGlow);
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.4, 1.44),
+      new THREE.MeshBasicMaterial({ map: tex.shortcutSign, fog: false, side: THREE.DoubleSide })
+    );
+    board.position.set(0, H - 0.63, -0.28);
+    board.rotation.y = Math.PI;
+    grp.add(board);
+    scene.add(grp);
+  }
+}
+
 function buildArches(scene, track) {
   const rr = track.halfWidth + 1.35;
   const palette = [C.postA, C.postB, 0xffd23d, C.postC, 0x9d7bff];
@@ -591,8 +878,16 @@ function buildArches(scene, track) {
     [-rr * 0.24, 6.78], [rr * 0.24, 6.78], [rr * 0.66, 6.3],
     [rr * 0.95, 5.05], [rr, 3.4], [rr, 0.02],
   ];
+  const sc = track.shortcut;
+  const signS = sc ? sc.sFrom - R.shortcutSignLead : 0;
   let ai = 0;
   for (let s = 34; s < track.length - 22; s += 68) {
+    if (sc) {
+      // Keep the fork/merge mouths and the shortcut sign clear of arches.
+      if (Math.abs(track.deltaS(s, sc.sFrom)) < 24) continue;
+      if (Math.abs(track.deltaS(s, sc.sTo)) < 24) continue;
+      if (Math.abs(track.deltaS(s, signS)) < 12) continue;
+    }
     const p = track.sampleAt(s, {});
     const pts = profile.map(([lat, y]) => new THREE.Vector3(p.x + p.nx * lat, y, p.z + p.nz * lat));
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
@@ -1003,14 +1298,15 @@ function buildCar(tex) {
     [-1.86, 0.3], [1.62, 0.27], [1.98, 0.42], [1.9, 0.6], [1.22, 0.72],
     [-1.2, 0.78], [-1.86, 0.72], [-1.98, 0.52],
   ], 0.9), bodyMat));
-  body.add(new THREE.Mesh(extrudeProfileX([
+  const canopy = new THREE.Mesh(extrudeProfileX([
     [-1.0, 0.77], [0.8, 0.75], [0.3, 1.14], [-0.55, 1.17],
-  ], 0.64), glassMat));
+  ], 0.64), glassMat);
+  body.add(canopy);
 
-  // Roof spine and side light strips.
-  addBox(body, accentMat, 0.42, 0.045, 0.95, 0, 1.185, -0.13);
-  addBox(body, glowMat, 0.04, 0.05, 2.45, 0.912, 0.575, -0.02);
-  addBox(body, glowMat, 0.04, 0.05, 2.45, -0.912, 0.575, -0.02);
+  // Roof spine and side light strips (hidden from inside in driver view).
+  const roofSpine = addBox(body, accentMat, 0.42, 0.045, 0.95, 0, 1.185, -0.13);
+  const lightStripL = addBox(body, glowMat, 0.04, 0.05, 2.45, 0.912, 0.575, -0.02);
+  const lightStripR = addBox(body, glowMat, 0.04, 0.05, 2.45, -0.912, 0.575, -0.02);
 
   // Aero bits.
   addBox(body, darkMat, 1.92, 0.07, 0.52, 0, 0.255, 1.78);
@@ -1094,9 +1390,85 @@ function buildCar(tex) {
   underglow.position.y = 0.03;
   root.add(underglow);
 
+  // Driver-view cockpit: a compact, light dashboard and a steering wheel.
+  // Kept small and centred so it never reaches the touch controls, and it is
+  // only shown while the driver camera is active (the exterior is hidden).
+  const cockpit = new THREE.Group();
+  cockpit.visible = false;
+  root.add(cockpit);
+
+  const dashMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d2f5, roughness: 0.5, metalness: 0.12, flatShading: true,
+    emissive: 0x3a3268, emissiveIntensity: 0.5,
+  });
+  const dashTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x2a1f52, roughness: 0.55, metalness: 0.35, flatShading: true,
+  });
+  // Shelf in front of the driver (top surface faces up toward the eye).
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 0.3), dashMat);
+  shelf.position.set(0, 0.838, 0.64);
+  shelf.rotation.x = 0.14;
+  cockpit.add(shelf);
+  const shelfEdge = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.014, 0.014), glowMat);
+  shelfEdge.position.set(0, 0.878, 0.505);
+  cockpit.add(shelfEdge);
+  // Instrument binnacle with two small glowing gauges.
+  const binnacle = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.13), dashMat);
+  binnacle.position.set(0, 0.882, 0.485);
+  binnacle.rotation.x = 0.3;
+  cockpit.add(binnacle);
+  const gaugeMats = [
+    new THREE.MeshBasicMaterial({ color: 0x19f4ff, fog: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xff4fd8, fog: false, toneMapped: false }),
+  ];
+  const gaugeGeo = new THREE.CircleGeometry(0.025, 12);
+  for (let i = 0; i < 2; i++) {
+    const gauge = new THREE.Mesh(gaugeGeo, gaugeMats[i]);
+    gauge.position.set(i === 0 ? -0.065 : 0.065, 0.893, 0.414);
+    gauge.rotation.y = Math.PI;
+    cockpit.add(gauge);
+  }
+  // Dark screened centre strip on the shelf.
+  const screenMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.006, 0.07), dashTrimMat);
+  screenMesh.position.set(0, 0.876, 0.61);
+  screenMesh.rotation.x = 0.14;
+  cockpit.add(screenMesh);
+
+  // Steering wheel: dark rim with a bright top marker so the turn is obvious.
+  const wheelRoot = new THREE.Group();
+  wheelRoot.position.set(0, 0.928, 0.33);
+  wheelRoot.rotation.x = -Math.PI + 0.29;
+  cockpit.add(wheelRoot);
+  const wheelSpin = new THREE.Group();
+  wheelRoot.add(wheelSpin);
+  wheelSpin.add(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.02, 8, 26), darkMat));
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.026, 0.046), glowMat);
+  marker.position.set(0, -0.135, 0);
+  wheelSpin.add(marker);
+  const spokeH = new THREE.BoxGeometry(0.09, 0.026, 0.022);
+  const spokeL = new THREE.Mesh(spokeH, dashTrimMat);
+  spokeL.position.set(0.078, 0.01, 0);
+  wheelSpin.add(spokeL);
+  const spokeR = new THREE.Mesh(spokeH, dashTrimMat);
+  spokeR.position.set(-0.078, 0.01, 0);
+  wheelSpin.add(spokeR);
+  const spokeD = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.09, 0.022), dashTrimMat);
+  spokeD.position.set(0, 0.075, 0);
+  wheelSpin.add(spokeD);
+  const hubGeo = new THREE.CylinderGeometry(0.042, 0.048, 0.042, 12);
+  hubGeo.rotateX(Math.PI / 2);
+  wheelSpin.add(new THREE.Mesh(hubGeo, dashTrimMat));
+  const hubCap = new THREE.Mesh(new THREE.CircleGeometry(0.02, 10), glowMat);
+  hubCap.position.set(0, 0, 0.023);
+  wheelSpin.add(hubCap);
+
+  const exterior = [body, shadow, underglow];
+  for (const w of wheels) exterior.push(w.pivot);
+
   return {
     root, body, wheels, bodyMat, accentMat, darkMat, glassMat, rimMat, glowMat, headMat, tailMat,
     tail, flameMat, flames, exhaustGlows, underglowMat, spinAngle: 0, boostVisible: false,
+    cockpit, wheelSpin, exterior, driverWheel: 0,
   };
 }
 
@@ -1233,6 +1605,7 @@ export class Renderer {
     this.track = track;
     this.time = 0;
     this.mode = 'idle';
+    this.view = 'far';
     this.lastPose = null;
 
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -1257,10 +1630,12 @@ export class Renderer {
       road: makeRoadTexture(),
       checker: makeCheckerTexture(),
       sign: makeSignTexture(),
+      shortcutSign: makeShortcutSignTexture(),
+      arrow: makeArrowTexture(),
       windows: makeWindowTexture(),
       grid: makeGridTexture(),
     };
-    for (const k of ['road', 'checker', 'sign', 'grid']) this.tex[k].anisotropy = maxAniso;
+    for (const k of ['road', 'checker', 'sign', 'shortcutSign', 'grid']) this.tex[k].anisotropy = maxAniso;
 
     // Lights: soft dusk fill, warm key from the sun, cool rim from behind.
     this.scene.add(new THREE.HemisphereLight(C.hemiSky, C.hemiGround, 1.45));
@@ -1275,6 +1650,7 @@ export class Renderer {
     // World.
     buildGround(this.scene, track, this.tex.grid);
     buildTrackVisuals(this.scene, track, this.tex);
+    buildShortcutGuides(this.scene, track, this.tex);
     buildArches(this.scene, track);
     buildPosts(this.scene, track);
     this.sky = buildSky(this.scene, this.tex);
@@ -1333,6 +1709,31 @@ export class Renderer {
     this.colorIndex = index;
   }
 
+  // 'far' (original chase), 'near' (closer chase) or 'driver' (cockpit).
+  setCameraView(name) {
+    const cc = CONFIG.camera;
+    this.view = cc.views[name] ? name : 'far';
+    const cam = this.cam;
+    cam.posInit = false;
+    cam.lookInit = false;
+    const v = cc.views[this.view];
+    if (v.fov) cam.fov = v.fov;
+    else if (v.hFov) {
+      // Driver view: start from its base vertical FOV for this screen shape.
+      const aspect = this.camera.aspect || 1.7;
+      const half = Math.tan((v.hFov * Math.PI) / 360) / aspect;
+      cam.fov = clamp((2 * Math.atan(half) * 180) / Math.PI, 40, 104);
+    }
+    this._applyViewVisibility();
+  }
+
+  _applyViewVisibility() {
+    const driver = this.mode === 'race' && this.view === 'driver';
+    const car = this.car;
+    for (let i = 0; i < car.exterior.length; i++) car.exterior[i].visible = !driver;
+    car.cockpit.visible = driver;
+  }
+
   enterMenu(pose) {
     this.mode = 'idle';
     this.cam.orbit = 0;
@@ -1341,22 +1742,25 @@ export class Renderer {
     this.shake = 0;
     this.streaks.intensity = 0;
     this.streaks.mesh.visible = false;
+    this._applyViewVisibility();
     this.placeCar(pose, 0);
   }
 
   enterRace(pose) {
     this.mode = 'race';
     const cam = this.cam;
-    cam.yaw = pose.yaw - (pose.slipAngle || 0) * 0.42;
+    cam.yaw = this.view === 'driver' ? pose.yaw : pose.yaw - (pose.slipAngle || 0) * 0.42;
     cam.posInit = false;
     cam.lookInit = false;
-    cam.fov = CONFIG.camera.fov;
+    const viewCfg = CONFIG.camera.views[this.view];
+    cam.fov = viewCfg && viewCfg.fov ? viewCfg.fov : CONFIG.camera.fov;
     this.shake = 0;
     this.streaks.intensity = 0;
     this.streaks.mesh.visible = false;
     this.acc.puff = this.acc.spark = this.acc.boost = this.acc.wall = 0;
     this.sparks.clear();
     this.puffs.clear();
+    this._applyViewVisibility();
     this.placeCar(pose, 0);
   }
 
@@ -1384,6 +1788,8 @@ export class Renderer {
       w.spin.rotation.x = car.spinAngle;
       if (w.front) w.pivot.rotation.y = -pose.steer * 0.42;
     }
+    // Steering wheel turns with the steering input (clockwise to the right).
+    car.wheelSpin.rotation.z = -pose.steer * 2.1;
 
     const braking = pose.braking || pose.speed < -0.1;
     car.tailMat.color.setHex(braking ? 0xff9ec0 : 0xe01f4c);
@@ -1435,6 +1841,7 @@ export class Renderer {
 
   _chaseCamera(dt, pose) {
     const cc = CONFIG.camera;
+    const view = cc.views[this.view] || cc.views.far;
     const cam = this.cam;
     const speedAbs = Math.abs(pose.speed);
     const sr = clamp(speedAbs / 36, 0, 1.35);
@@ -1445,15 +1852,15 @@ export class Renderer {
 
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
     const reverse = pose.speed < -0.2;
-    const dist = cc.distance + (reverse ? cc.reverseDistanceAdd : 0) + 0.3 * Math.min(sr, 1);
-    const height = cc.height + 0.12 * Math.min(sr, 1);
+    const dist = view.distance + (reverse ? cc.reverseDistanceAdd : 0) + 0.3 * Math.min(sr, 1);
+    const height = view.height + 0.12 * Math.min(sr, 1);
     const px = pose.x - fx * dist;
     const py = CAR_Y + height;
     const pz = pose.z - fz * dist;
 
-    const la = cc.lookAhead * (0.3 + 0.7 * Math.min(sr, 1));
+    const la = view.lookAhead * (0.3 + 0.7 * Math.min(sr, 1));
     const lx = pose.x + fx * la;
-    const ly = CAR_Y + cc.lookHeight;
+    const ly = CAR_Y + view.lookHeight;
     const lz = pose.z + fz * la;
 
     if (!cam.posInit) {
@@ -1473,13 +1880,59 @@ export class Renderer {
     }
 
     const fovTarget = clamp(
-      cc.fov + (cc.maxFov - cc.fov) * Math.pow(Math.min(sr, 1), 1.35)
+      view.fov + (view.fovMax - view.fov) * Math.pow(Math.min(sr, 1), 1.35)
         + (pose.boosting ? cc.boostFovAdd : 0) + (pose.drifting ? cc.driftFovAdd : 0),
-      cc.fov, cc.maxFov + cc.boostFovAdd
+      view.fov, view.fovMax + cc.boostFovAdd
     );
     cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-cc.fovStiffness * dt));
 
     const sh = this.shake;
+    this.camera.position.set(
+      cam.pos.x + Math.sin(this.time * 61.3) * sh,
+      cam.pos.y + Math.sin(this.time * 47.7) * sh * 0.6,
+      cam.pos.z + Math.cos(this.time * 53.1) * sh
+    );
+    this.camera.lookAt(cam.look.x, cam.look.y + Math.sin(this.time * 71) * sh * 0.35, cam.look.z);
+    if (Math.abs(this.camera.fov - cam.fov) > 0.01) {
+      this.camera.fov = cam.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  // Cockpit view: eye fixed in the car behind the wheel, looking where the
+  // nose points. Horizontal FOV is held constant so the compact dashboard
+  // stays in the middle of the screen on any aspect ratio.
+  _driverCamera(dt, pose) {
+    const cc = CONFIG.camera;
+    const v = cc.views.driver;
+    const cam = this.cam;
+    const speedAbs = Math.abs(pose.speed);
+    const sr = clamp(speedAbs / 36, 0, 1.35);
+
+    const targetYaw = pose.yaw;
+    if (!cam.posInit) cam.yaw = targetYaw;
+    else cam.yaw += angleDelta(cam.yaw, targetYaw) * (dt > 0 ? 1 - Math.exp(-v.yawFollow * dt) : 1);
+
+    const fx = Math.sin(pose.yaw), fz = Math.cos(pose.yaw);
+    const bob = 0.004 * Math.sin(this.time * 24) * clamp(sr - 0.3, 0, 1);
+    const px = pose.x + fx * v.eyeZ;
+    const py = CAR_Y + v.eyeY + bob;
+    const pz = pose.z + fz * v.eyeZ;
+    cam.pos.set(px, py, pz);
+    cam.posInit = true;
+
+    const lx = Math.sin(cam.yaw), lz = Math.cos(cam.yaw);
+    cam.look.set(px + lx * v.lookAhead, CAR_Y + v.eyeY - v.lookDrop + bob, pz + lz * v.lookAhead);
+
+    const hHalf = Math.tan((v.hFov * Math.PI) / 360)
+      + Math.tan((v.hFovSpeedAdd * Math.PI) / 360) * Math.min(sr, 1)
+      + (pose.boosting ? Math.tan((v.boostFovAdd * Math.PI) / 360) : 0)
+      + (pose.drifting ? Math.tan((v.driftFovAdd * Math.PI) / 360) : 0);
+    const aspect = this.camera.aspect || 1.7;
+    const fovTarget = clamp((2 * Math.atan(hHalf / aspect) * 180) / Math.PI, 40, 104);
+    cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-v.fovStiffness * dt));
+
+    const sh = Math.min(this.shake * v.shakeScale, v.shakeMax);
     this.camera.position.set(
       cam.pos.x + Math.sin(this.time * 61.3) * sh,
       cam.pos.y + Math.sin(this.time * 47.7) * sh * 0.6,
@@ -1713,8 +2166,12 @@ export class Renderer {
     if (this.shake > 0.0005) this.shake *= Math.exp(-CONFIG.camera.shakeDecay * dt);
     else this.shake = 0;
 
-    if (mode === 'race') this._chaseCamera(dt, pose);
-    else this._idleCamera(dt, pose);
+    if (mode === 'race') {
+      if (this.view === 'driver') this._driverCamera(dt, pose);
+      else this._chaseCamera(dt, pose);
+    } else {
+      this._idleCamera(dt, pose);
+    }
 
     // Sky, sun and stars travel with the camera.
     const sky = this.sky;

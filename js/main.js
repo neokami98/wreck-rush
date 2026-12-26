@@ -8,6 +8,7 @@ import { RaceMode } from './modes/race.js';
 import { Input } from './input.js';
 import { Hud, formatTime } from './hud.js';
 import { Renderer } from './render.js';
+import { AudioEngine } from './audio.js';
 
 function showError(message) {
   const box = document.getElementById('error-box');
@@ -50,6 +51,23 @@ function writeRaw(key, value) {
   }
 }
 
+function readString(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+function readBool(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch (err) { /* ignore */ }
+  return fallback;
+}
+
 function boot() {
   const track = new Track(MAP.track);
   const car = new Car();
@@ -74,6 +92,13 @@ function boot() {
 
   const hud = new Hud(track, {
     onColour: (index) => setColour(index),
+    onCamera: () => cycleCameraView(),
+    onPause: () => pauseRace(),
+    onResume: () => resumeRace(),
+    onRestart: () => startRace(),
+    onPauseMenu: () => toMenu(),
+    onMusicToggle: () => toggleMusic(),
+    onSoundToggle: () => toggleSound(),
   });
   hud.setVersion(VERSION);
 
@@ -98,8 +123,71 @@ function boot() {
     writeRaw(CONFIG.storage.carColorKey, index);
   }
 
+  // ---- audio (Web Audio synth, started on the first tap / key press)
+  const audio = new AudioEngine({
+    music: readBool(CONFIG.storage.musicKey, true),
+    sound: readBool(CONFIG.storage.soundKey, true),
+  });
+  hud.setAudio(audio.musicOn, audio.soundOn);
+
+  function toggleMusic() {
+    audio.setMusic(!audio.musicOn);
+    writeRaw(CONFIG.storage.musicKey, audio.musicOn ? '1' : '0');
+    hud.setAudio(audio.musicOn, audio.soundOn);
+    audio.unlock();
+  }
+
+  function toggleSound() {
+    audio.setSound(!audio.soundOn);
+    writeRaw(CONFIG.storage.soundKey, audio.soundOn ? '1' : '0');
+    hud.setAudio(audio.musicOn, audio.soundOn);
+    audio.unlock();
+  }
+
+  const unlockAudio = () => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio, { capture: true });
+  window.addEventListener('keydown', unlockAudio, { capture: true });
+
+  const audioState = {
+    active: false, speed: 0, boosting: false, drifting: false, slip: 0, scrape: false,
+  };
+
+  // ---- camera view (Far / Near / Driver), remembered between visits
+  const viewOrder = CONFIG.camera.viewOrder;
+  const savedView = readString(CONFIG.storage.cameraViewKey);
+  let cameraView = viewOrder.indexOf(savedView) >= 0 ? savedView : 'far';
+
+  function syncCameraBody() {
+    document.body.classList.toggle('cam-driver', cameraView === 'driver' && state === 'race');
+  }
+
+  function applyCameraView(name, announce) {
+    cameraView = CONFIG.camera.views[name] ? name : 'far';
+    renderer.setCameraView(cameraView);
+    hud.setCameraView(cameraView);
+    syncCameraBody();
+    if (announce) hud.toast(cameraView.toUpperCase() + ' VIEW', false);
+  }
+
+  function cycleCameraView() {
+    if (state !== 'race' || paused || race.finishShown) return;
+    const next = viewOrder[(viewOrder.indexOf(cameraView) + 1) % viewOrder.length];
+    applyCameraView(next, true);
+    writeRaw(CONFIG.storage.cameraViewKey, next);
+  }
+
+  // ---- first-race hint (shown once, skippable)
+  let hintSeen = readBool(CONFIG.storage.hintSeenKey, false);
+  function maybeShowHint() {
+    if (hintSeen) return;
+    hintSeen = true;
+    writeRaw(CONFIG.storage.hintSeenKey, '1');
+    hud.showHint();
+  }
+
   // ---- race state
   let state = 'menu';
+  let paused = false;
   const stepH = CONFIG.physics.step;
   let accumulator = 0;
   const events = [];
@@ -218,21 +306,47 @@ function boot() {
 
   function startRace() {
     if (document.body.classList.contains('portrait-lock')) return;
+    paused = false;
     resetRace();
+    audio.unlock();
     hud.showRace();
     renderer.enterRace(pose);
     state = 'race';
+    syncCameraBody();
     requestWake();
     maybeAutoFullscreen();
+    maybeShowHint();
+  }
+
+  function pauseRace() {
+    if (state !== 'race' || paused || race.finished) return;
+    paused = true;
+    accumulator = 0;
+    input.clear();
+    releaseWake();
+    hud.showPause();
+    syncCameraBody();
+  }
+
+  function resumeRace() {
+    if (!paused) return;
+    paused = false;
+    accumulator = 0;
+    last = performance.now();
+    hud.hidePause();
+    syncCameraBody();
+    requestWake();
   }
 
   function toMenu() {
+    paused = false;
     releaseWake();
     resetRace();
     renderer.enterMenu(pose);
     hud.setBest(race.bestLap);
     hud.showMenu();
     state = 'menu';
+    syncCameraBody();
     input.clear();
   }
 
@@ -241,9 +355,24 @@ function boot() {
   document.getElementById('menu-btn').addEventListener('click', () => toMenu());
 
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-    if (e.repeat) return;
     if (!document.getElementById('error-box').classList.contains('hidden')) return;
+    if (e.repeat) return;
+    if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (state === 'race' && !paused && !race.finishShown) {
+        e.preventDefault();
+        cycleCameraView();
+      }
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (state === 'race' && !race.finishShown) {
+        e.preventDefault();
+        if (paused) resumeRace();
+        else pauseRace();
+      }
+      return;
+    }
+    if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     if (document.body.classList.contains('portrait-lock')) return;
     if (state === 'menu') {
       e.preventDefault();
@@ -251,6 +380,9 @@ function boot() {
     } else if (state === 'race' && race.finishShown) {
       e.preventDefault();
       startRace();
+    } else if (state === 'race' && paused) {
+      e.preventDefault();
+      resumeRace();
     }
   });
 
@@ -273,8 +405,10 @@ function boot() {
       const ev = events[i];
       if (ev.type === 'wallHit') {
         renderer.onWallHit(ev);
+        audio.onWallHit(ev.impact);
       } else if (ev.type === 'driftBoost') {
         renderer.onDriftBoost();
+        audio.onDriftBoost();
         if (!wasFinished) hud.toast('BOOST!', true);
       }
     }
@@ -286,16 +420,18 @@ function boot() {
       if (ev.type === 'started') {
         hud.toast('LAP 1', false);
       } else if (ev.type === 'lap') {
+        audio.onLap(ev.newOverall);
         if (ev.newOverall) hud.toast('NEW BEST LAP! ' + formatTime(ev.time), true);
         else if (ev.newRaceBest) hud.toast('BEST LAP ' + formatTime(ev.time), false);
         else hud.toast('LAP ' + ev.lap + ' · ' + formatTime(ev.time), false);
       } else if (ev.type === 'finished') {
+        audio.onFinish();
         hud.toast('FINISH!', true);
       } else if (ev.type === 'bestLap') {
         writeNumber(bestLapKey, ev.value);
       } else if (ev.type === 'finishPanel') {
         releaseWake();
-        hud.showFinish(race.totalTime, race.raceBest, race.lapTimes);
+        hud.showFinish(race.totalTime, race.raceBest, race.lapTimes, race.bestLap);
       }
     }
   }
@@ -309,7 +445,21 @@ function boot() {
     let dt = (now - last) / 1000;
     last = now;
     if (!(dt > 0) || dt > CONFIG.physics.maxFrameDt) dt = 0;
-    if (document.hidden || document.body.classList.contains('portrait-lock')) dt = 0;
+    const hidden = document.hidden;
+    const portrait = document.body.classList.contains('portrait-lock');
+    const realDt = dt;
+    if (paused || hidden || portrait) dt = 0;
+
+    // Audio: engine / drift / scrape follow the car; silent in menu, pause
+    // and when the tab is hidden.
+    const a = audioState;
+    a.active = state === 'race' && !paused && !race.finished && !hidden && !portrait;
+    a.speed = pose.speed;
+    a.boosting = !!pose.boosting;
+    a.drifting = !!pose.drifting;
+    a.slip = pose.slipAngle || 0;
+    a.scrape = !!pose.wallContact && Math.abs(pose.speed) > 5;
+    audio.update(realDt, a);
 
     if (state === 'race') {
       accumulator += dt;
@@ -349,6 +499,7 @@ function boot() {
   hud.setColour(colour);
   hud.setBest(race.bestLap);
   onResize();
+  applyCameraView(cameraView, false);
   hud.showMenu();
   renderer.enterMenu(pose);
   state = 'menu';

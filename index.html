@@ -36,7 +36,13 @@
     <div class="hud-top-right">
       <canvas id="minimap" width="300" height="230" aria-hidden="true"></canvas>
       <div class="hud-meta">
-        <span id="hud-version">v0.2.0</span>
+        <span id="hud-version">v0.3.0</span>
+        <button id="camera-btn" class="icon-btn" type="button" aria-label="Camera view: Far" title="Camera view (C)">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2.5 12s3.6-6.2 9.5-6.2S21.5 12 21.5 12s-3.6 6.2-9.5 6.2S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
+        </button>
+        <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause" title="Pause (Esc)">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        </button>
         <button id="fullscreen-btn" class="icon-btn hidden" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -83,14 +89,19 @@
 
       <div class="howto">
         <div><b>TOUCH</b> Left thumb steers · right thumb drifts or brakes</div>
-        <div><b>KEYS</b> ← → / A D steer · ↓ / S brake · Space drift</div>
+        <div><b>KEYS</b> ← → / A D steer · ↓ / S / Space drift · C camera</div>
         <div><b>TIP</b> Hold drift while steering to charge a mini-boost</div>
+      </div>
+
+      <div class="toggle-row" role="group" aria-label="Audio">
+        <button id="music-toggle" class="toggle-btn on" type="button" aria-pressed="true"><span class="t-dot"></span>MUSIC</button>
+        <button id="sound-toggle" class="toggle-btn on" type="button" aria-pressed="true"><span class="t-dot"></span>SOUND</button>
       </div>
 
       <button id="start-btn" class="cta" type="button">TAP TO DRIVE<small>OR PRESS ENTER</small></button>
 
       <div class="menu-foot">
-        <span id="menu-version">v0.2.0</span>
+        <span id="menu-version">v0.3.0</span>
         <span class="dot">•</span>
         <span>BEST LAP <b id="menu-best">--:--.--</b></span>
       </div>
@@ -103,13 +114,34 @@
       <div class="finish-title">FINISH!</div>
       <div class="finish-stats">
         <div><span>TOTAL</span><b id="finish-total">0:00.00</b></div>
-        <div><span>BEST LAP</span><b id="finish-best" class="gold">0:00.00</b></div>
+        <div><span>RACE BEST</span><b id="finish-best" class="gold">0:00.00</b></div>
+        <div><span>ALL-TIME BEST</span><b id="finish-allbest" class="gold">--:--.--</b></div>
       </div>
       <ol id="finish-laps" class="finish-laps"></ol>
       <div class="finish-actions">
         <button id="again-btn" class="cta" type="button">RACE AGAIN<small>OR PRESS ENTER</small></button>
         <button id="menu-btn" class="ghost" type="button">MENU</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Pause panel -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="pause-panel">
+      <div class="finish-title">PAUSED</div>
+      <div class="finish-actions">
+        <button id="resume-btn" class="cta" type="button">RESUME</button>
+        <button id="restart-btn" class="ghost" type="button">RESTART</button>
+        <button id="pause-menu-btn" class="ghost" type="button">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-race hint (skippable, shown once) -->
+  <div id="hint-overlay" class="hidden" role="status">
+    <div class="hint-card">
+      <div class="hint-text"><b>STEER</b> left thumb · <b>DRIFT</b> hold right + steer · <b>BOOST</b> release after a slide</div>
+      <button id="hint-btn" class="hint-btn" type="button">GOT IT</button>
     </div>
   </div>
 

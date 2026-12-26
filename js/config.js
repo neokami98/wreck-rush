@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 export const CONFIG = {
   physics: {
@@ -61,10 +61,27 @@ export const CONFIG = {
     driftFovAdd: 1.5,
     near: 0.3,
     far: 1600,
-    distance: 6.6,
-    height: 2.8,
-    lookAhead: 4.2,
-    lookHeight: 1.05,
+    viewOrder: ['far', 'near', 'driver'],
+    views: {
+      // Current chase view.
+      far: {
+        distance: 6.6, height: 2.8, lookAhead: 4.2, lookHeight: 1.05,
+        fov: 62, fovMax: 90,
+      },
+      // Clearly closer chase view; the car sits lower and the road ahead stays open.
+      near: {
+        distance: 4.15, height: 1.95, lookAhead: 5.4, lookHeight: 0.95,
+        fov: 64, fovMax: 88,
+      },
+      // Behind the steering wheel. Offsets are in car space (metres).
+      // Horizontal FOV is kept constant across screen shapes so the compact
+      // dashboard/wheel always sits in the middle, clear of the touch controls.
+      driver: {
+        eyeY: 1.16, eyeZ: -0.42, lookAhead: 14, lookDrop: 0.22,
+        hFov: 96, hFovSpeedAdd: 8, boostFovAdd: 2.5, driftFovAdd: 1,
+        yawFollow: 18, fovStiffness: 3.5, shakeScale: 0.28, shakeMax: 0.045,
+      },
+    },
     posStiffness: 7.5,
     lookStiffness: 11,
     fovStiffness: 4.5,
@@ -74,6 +91,23 @@ export const CONFIG = {
     idleSpeed: 0.22,
     shakeDecay: 7,
     shakeMax: 0.35,
+  },
+
+  // Web Audio synth levels (no audio files).
+  audio: {
+    master: 0.85,
+    musicLevel: 0.17,        // music bus stays well below the effects bus
+    sfxLevel: 0.9,
+    engineMinHz: 52,
+    engineMaxHz: 168,
+    engineGainIdle: 0.032,
+    engineGainMax: 0.1,
+    driftGain: 0.15,
+    scrapeGain: 0.12,
+    boostGain: 0.24,
+    hitGain: 0.22,
+    chimeGain: 0.2,
+    bpm: 122,
   },
 
   // Light speed streaks drawn around the screen edges at high speed.
@@ -101,6 +135,12 @@ export const CONFIG = {
     skyRadius: 1000,
     sunElevation: 0.075,
     sunAzimuth: [-0.78, -0.62], // direction of the low sun (x, z)
+    // Shortcut guidance (metres / seconds at top speed).
+    shortcutSignLead: 135,    // warning gantry this far before the fork (3.75 s at 36 m/s)
+    shortcutArrowLead: 108,   // road arrows start this far before the fork (3 s)
+    shortcutArrowEvery: 9,
+    shortcutRoadFade: 16,     // metallic road tint fades in/out over this length at the mouths
+    shortcutGateInset: 48,    // lit entrance gate sits this far along the shortcut (clear of the main road)
   },
 
   colors: {
@@ -153,6 +193,10 @@ export const CONFIG = {
   storage: {
     bestLapPrefix: 'wr_best_lap_', // + map id + '_v' + map trackVersion
     carColorKey: 'wr_car_color_v1',
+    cameraViewKey: 'wr_camera_view_v1',
+    musicKey: 'wr_music_on_v1',
+    soundKey: 'wr_sound_on_v1',
+    hintSeenKey: 'wr_hint_seen_v1',
   },
 };
 

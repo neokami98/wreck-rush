@@ -39,9 +39,18 @@ export class Hud {
     this.elColourName = $('colour-name');
     this.elFinishTotal = $('finish-total');
     this.elFinishBest = $('finish-best');
+    this.elFinishAllBest = $('finish-allbest');
     this.elFinishLaps = $('finish-laps');
     this.elMinimap = $('minimap');
     this.elFullscreen = $('fullscreen-btn');
+    this.elCamera = $('camera-btn');
+    this.elPauseBtn = $('pause-btn');
+    this.elPauseOverlay = $('pause-overlay');
+    this.elHint = $('hint-overlay');
+    this.elHintBtn = $('hint-btn');
+    this.elMusicToggle = $('music-toggle');
+    this.elSoundToggle = $('sound-toggle');
+    this._hintTimer = 0;
 
     // Last values written to the DOM (skip redundant work).
     this._lap = '';
@@ -55,6 +64,28 @@ export class Hud {
 
     this._setupSwatches();
     this._setupMinimap();
+    this._setupButtons();
+  }
+
+  _setupButtons() {
+    const tap = (el, fn) => {
+      if (!el) return;
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (fn) fn();
+      });
+    };
+    tap(this.elCamera, () => this.cb.onCamera && this.cb.onCamera());
+    tap(this.elPauseBtn, () => this.cb.onPause && this.cb.onPause());
+    tap(document.getElementById('resume-btn'), () => this.cb.onResume && this.cb.onResume());
+    tap(document.getElementById('restart-btn'), () => this.cb.onRestart && this.cb.onRestart());
+    tap(document.getElementById('pause-menu-btn'), () => this.cb.onPauseMenu && this.cb.onPauseMenu());
+    tap(this.elMusicToggle, () => this.cb.onMusicToggle && this.cb.onMusicToggle());
+    tap(this.elSoundToggle, () => this.cb.onSoundToggle && this.cb.onSoundToggle());
+    tap(this.elHintBtn, () => {
+      this.hideHint();
+      if (this.cb.onHintDismiss) this.cb.onHintDismiss();
+    });
   }
 
   setVersion(version) {
@@ -220,6 +251,8 @@ export class Hud {
     this.elStart.classList.remove('hidden');
     this.elFinish.classList.add('hidden');
     this.elHud.classList.add('hidden');
+    this.hidePause();
+    this.hideHint();
     document.body.classList.remove('playing');
     this._resetCaches();
   }
@@ -228,17 +261,19 @@ export class Hud {
     this.elStart.classList.add('hidden');
     this.elFinish.classList.add('hidden');
     this.elHud.classList.remove('hidden');
+    this.hidePause();
     document.body.classList.add('playing');
     this._resetCaches();
   }
 
-  showFinish(total, best, laps) {
+  showFinish(total, raceBest, laps, allTimeBest) {
     this.elFinishTotal.textContent = formatTime(total);
-    this.elFinishBest.textContent = formatTime(best);
+    this.elFinishBest.textContent = formatTime(raceBest);
+    this.elFinishAllBest.textContent = formatTime(allTimeBest);
     this.elFinishLaps.textContent = '';
     laps.forEach((t, i) => {
       const li = document.createElement('li');
-      if (t === best) li.className = 'best';
+      if (t === raceBest) li.className = 'best';
       const label = document.createElement('span');
       label.textContent = 'LAP ' + (i + 1);
       li.appendChild(label);
@@ -246,7 +281,53 @@ export class Hud {
       this.elFinishLaps.appendChild(li);
     });
     this.elFinish.classList.remove('hidden');
+    this.hideHint();
     document.body.classList.remove('playing');
+  }
+
+  showPause() {
+    this.hideHint();
+    this.elPauseOverlay.classList.remove('hidden');
+    document.body.classList.add('paused');
+  }
+
+  hidePause() {
+    this.elPauseOverlay.classList.add('hidden');
+    document.body.classList.remove('paused');
+  }
+
+  showHint(ms = 14000) {
+    if (this._hintTimer) clearTimeout(this._hintTimer);
+    this.elHint.classList.remove('hidden');
+    this._hintTimer = setTimeout(() => {
+      this._hintTimer = 0;
+      this.elHint.classList.add('hidden');
+    }, ms);
+  }
+
+  hideHint() {
+    if (this._hintTimer) {
+      clearTimeout(this._hintTimer);
+      this._hintTimer = 0;
+    }
+    if (this.elHint) this.elHint.classList.add('hidden');
+  }
+
+  setCameraView(name) {
+    if (!this.elCamera) return;
+    const label = name === 'near' ? 'Near' : name === 'driver' ? 'Driver' : 'Far';
+    this.elCamera.setAttribute('aria-label', 'Camera view: ' + label);
+    this.elCamera.title = 'Camera: ' + label + ' (C)';
+  }
+
+  setAudio(musicOn, soundOn) {
+    const set = (el, on) => {
+      if (!el) return;
+      el.classList.toggle('on', !!on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
+    set(this.elMusicToggle, musicOn);
+    set(this.elSoundToggle, soundOn);
   }
 
   _resetCaches() {

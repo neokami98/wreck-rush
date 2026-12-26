@@ -23,7 +23,7 @@ Smooth and quick to respond, lowest practical latency, quality over quantity, fu
 
 ## Files
 index.html, style.css, and in js/:
-config.js (every tunable number and VERSION), main.js (menu, lobby, screens), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), powerups.js, net.js (host, join, messages), render.js (scene, camera, effects), hud.js, audio.js.
+config.js (every tunable number and VERSION), main.js (menu, lobby, screens, pause, hint), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), powerups.js, net.js (host, join, messages), render.js (scene, camera views, shortcut guides, effects), hud.js (HUD, minimap, overlays), audio.js (Web Audio synth: engine, effects, music).
 Create a file only when it is needed.
 More maps and modes will be added later: keep map data, mode rules, cars and power-ups separate.
 
@@ -41,18 +41,35 @@ More maps and modes will be added later: keep map data, mode rules, cars and pow
 - Steer buttons are compact, bottom-left, and must not cover the road. Their invisible touch area is larger than what is drawn.
 - Drift/brake with steering drifts. Drift/brake alone slows; held at standstill, it reverses.
 - Tap fire: shoot or use forward. Swipe down on fire: backward. Tap the other slot to switch.
-- Laptop testing: arrows/WASD steer and brake, Space drift, E fire, Q fire backward, Tab switch.
+- Laptop testing: arrows/WASD steer and brake, Space drift, E fire, Q fire backward, Tab switch, C camera view, Esc pause.
+- Touch: small camera and pause buttons in the HUD next to fullscreen.
 - Multi-touch must work. Block page scroll, zoom and text selection. Respect screen safe areas.
 - Show "rotate your phone" in portrait. Keep the screen awake during a race. Offer fullscreen where supported.
+- Pause (Resume, Restart, Menu) freezes the race clock, physics and engine sound.
+- Show a short skippable first-race hint once (steer with left thumb, hold right to drift, release to boost).
 
 ## Handling
-Forgiving grip, easy and satisfying drifts, no spin-outs. Chase camera widens its view at speed. Walls slide the car along rather than stopping it dead, but scraping costs noticeable speed: riding a wall must never be faster than a clean line.
+Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their view at speed. Walls slide the car along rather than stopping it dead, but scraping costs noticeable speed: riding a wall must never be faster than a clean line.
 The current steering and drift feel was approved on a phone. Do not change it unless asked.
+
+## Camera views
+- Three views cycled by the camera button or `C`: Far (default chase), Near (closer chase, road ahead stays visible), Driver (behind the steering wheel with a light compact dashboard and wheel that turns with steering).
+- A brief toast shows the view name. The choice is remembered (localStorage).
+- Driver view keeps the road ahead clear and never overlaps the touch controls, speed or minimap (speedo moves to the top in Driver view).
+- Cameras have gentle shake on hits/boost and a small FOV change with speed, boost and drift.
+
+## Sound and music
+- Web Audio only (js/audio.js), no audio files: synth engine pitch follows speed, drift hiss, wall scrape, drift-boost whoosh, wall hit, lap and finish chimes.
+- Driving synth music loop, kept well below the effects in volume.
+- Separate Music and Sound toggles on the menu, remembered (localStorage). Audio starts on the first tap or key press and is silent when the tab is hidden.
+- Synth levels and BPM live in `CONFIG.audio`.
 
 ## Race
 - 3 laps, each 50-60 s for a clean driver (about 3 minutes in total). 1 car, 4 colours. No AI opponents in V1.
-- Track: closed loop with varied corners worth drifting, a chicane and one shortcut (narrower, riskier, slightly faster).
+- Track: closed loop with varied corners worth drifting, a chicane and one shortcut. The road must be wide enough for 4 cars side by side (about 30% wider than the original 7 m half-width); the shortcut stays narrower.
+- Shortcut rules: wider and gentler entry/exit so a new player can take it at speed without braking; a clean run saves 2-3 s per lap, a scraping run saves little or nothing. A warning sign sits at least 3 s before the turn at top speed (135 m at 36 m/s), glowing amber arrows lead into it on the road, and a lit gate marks the entrance. Keep the split/join free of hard-edged patches and keep arches clear of the mouths. Tune by simulation, not guesswork.
 - Lap counting uses ordered checkpoints, so cutting and reversing cannot count. The shortcut is a valid route with its own checkpoint handling.
+- Finish screen shows total time, race best lap and all-time best lap. Bump `trackVersion` in map data whenever the track changes so stored best laps reset. Old best laps are per map id + track version.
 - Lobby: Host gets a short code; friends choose Join and enter it. Everyone picks a colour and taps Ready; host starts.
 - Synchronised 3-2-1 countdown. After the winner finishes, others get 30 seconds. Results screen with Rematch.
 - Solo time trial for practice and testing.
@@ -79,7 +96,7 @@ Pickups sit in rows at fixed points so nobody goes without. Cars that fall behin
 - Refuse a join if VERSION differs. Show VERSION on the menu.
 
 ## Batches (V1)
-1. Driving: car, track, touch and keyboard controls, chase camera, speed, lap timer, GitHub Pages. (Built; now being improved.)
+1. Driving: car, track, touch and keyboard controls, camera views, speed, lap timer, Web Audio sound/music, pause, GitHub Pages. (Built; now being improved.)
 2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch.
 3. Combat and polish: power-ups, health, wreck and respawn, sound, effects, menus, time trial.
 

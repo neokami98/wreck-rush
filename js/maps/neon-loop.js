@@ -4,7 +4,7 @@
 const NEON_LOOP = {
   id: 'neon-loop',
   name: 'Neon Loop',
-  trackVersion: 1,
+  trackVersion: 2,
   track: {
     // Closed loop, driven in list order. x, z in metres.
     controlPoints: [
@@ -24,19 +24,27 @@ const NEON_LOOP = {
       [-248, 140], [-182, 122],
     ],
     sampleSpacing: 1.5,
-    halfWidth: 7,
+    halfWidth: 9.1,            // 18.2 m road: four cars abreast with room to fight
     startPoint: [-90, 125],
     gridBack: 9,
     laps: 3,
     checkpoints: 28,
-    // One shortcut: narrower and tighter, cuts inside the west sweeper.
+    // One shortcut: branches off the bottom sweep (s ~1308), runs straight up
+    // the inside of the west sweeper and rejoins it (s ~1732). Its entry and
+    // exit arcs are ~48 m and ~53 m radius, so it is flat-out in top speed
+    // without drifting. Narrower than the main road.
     shortcut: {
       controlPoints: [
-        [-315.8, -150.3], [-322, -125], [-320, -95], [-314, -63],
-        [-304, -31], [-302, 2], [-310, 34], [-320, 62],
-        [-332, 92], [-322.5, 110.7], [-302.8, 120.6],
+        [-275.32, -173.35], [-282.58, -169.68], [-289.12, -164.84], [-294.74, -158.96],
+        [-299.29, -152.22], [-302.64, -144.81], [-304.69, -136.94], [-305.37, -128.83],
+        // Straight past the west sweeper
+        [-305.37, -102.07], [-305.37, -75.31], [-305.37, -48.54], [-305.37, -21.78],
+        [-305.37, 4.98], [-305.37, 31.74], [-305.37, 58.51], [-305.37, 85.27],
+        // Exit arc back onto the sweeper
+        [-304.72, 93.57], [-302.79, 101.67], [-299.62, 109.37], [-295.28, 116.48],
+        [-289.9, 122.83], [-283.59, 128.26], [-276.51, 132.64], [-268.83, 135.87],
       ],
-      halfWidth: 4.4,
+      halfWidth: 5.7,          // 11.4 m wide, still narrower than the main road
     },
   },
 };
