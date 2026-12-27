@@ -29,7 +29,7 @@ Smooth and quick to respond, lowest practical latency, quality over quantity, fu
 
 ## Files
 index.html, style.css, and in js/:
-config.js (every tunable number and VERSION), main.js (menu, lobby, screens, pause, settings, hint), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), modes/mp.js (online session: host star, lobby, join, countdown, standings, finishers, results), modes/mp-rules.js (pure online rules: state encode/decode, RemoteTrack prediction, ContactResolver bumps), net.js (PeerJS wrapper + negotiated fast car-state channel), powerups.js (not built yet), render.js (scene, camera views, remote cars, effects, graphics quality), hud.js (HUD, minimap, overlays, lobby, results, settings panel), audio.js (Web Audio synth: engine, effects, music).
+config.js (every tunable number and VERSION), main.js (menu, lobby, screens, pause, settings, hint), input.js (touch and keyboard), car.js (driving, health, respawn), track.js (builds any map from its data: shape, walls, checkpoints, pickup points), maps/ (one data file per map), modes/race.js (race rules), modes/mp.js (online session: host star, lobby, join, countdown, standings, finishers, results), modes/mp-rules.js (pure online rules: state encode/decode, RemoteTrack prediction, ContactResolver bumps), net.js (PeerJS wrapper + negotiated fast car-state channel), powerups.js (fixed-step combat, inventory and solo targets), combat-view.js (pooled Three.js combat visuals), render.js (scene, camera views, remote cars, effects, graphics quality), hud.js (HUD, minimap, overlays, lobby, results, settings panel), audio.js (Web Audio synth: engine, effects, music).
 Create a file only when it is needed.
 More maps and modes will be added later: keep map data, mode rules, cars and power-ups separate.
 
@@ -89,7 +89,7 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Finish screen shows total time, race best lap and all-time best lap. Bump `trackVersion` in map data whenever the track changes so stored best laps reset. Old best laps are per map id + track version (`wr_best_lap_<mapId>_v<trackVersion>`); the v0.4 track is v3, so v0.3 best laps no longer show.
 - Solo time trial for practice and testing.
 
-## Online race (v0.5.4)
+## Online race (v0.6.0)
 - Menu: Solo, Host, Join. Nickname (10 chars, remembered in `wr_nickname_v1`, blank names assigned Racer 1–4 by host slot); same colour picker as solo. Host gets a 4-character room code (alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, no ambiguous 0/O/1/I/L). PeerJS id is `wreckrush-neon-` + code; show the code, never the raw id.
 - Lobby: player rows with name, car colour, READY/NOT READY/NEXT RACE, HOST badge (the host row shows the badge only, not also "· HOST" after the name), and smoothed fast-channel RTT in ms with Direct or Relay for each host link. Refresh every `rosterMs`. Leave the route blank if selected ICE candidate stats are unavailable. Guests pick a free colour and tap READY/CANCEL READY. Host START is enabled only with 2-4 players and every guest ready (host need not be ready); host leaving returns guests to the menu. Guests can LEAVE from the lobby/results; host leaving the results returns guests to the menu too.
 - Host lobby Share code uses Web Share with "Join my Wreck Rush race! Code: XXXX" and https://neokami98.github.io/wreck-rush/?room=XXXX. Fall back to copying both and showing "Copied". Link previews describe the neon arcade racer for up to four players with room codes.
@@ -117,7 +117,8 @@ Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values and r
 ## Networking
 - Star layout: friends connect to the host; the host relays. PeerJS 1.5.5 (exact version, CDN script tag setting `window.Peer`) is only used for signalling and the reliable lobby/event channel.
 - Both Peer constructors use `CONFIG.multiplayer.ice`, the pinned PeerJS defaults. Keep Google STUN, both PeerJS TURN hosts and unified-plan.
-- Each phone owns its movement and health. The host decides the lobby, picks, countdown time, shared hit IDs, pickups (later), positions, finishers and results.
+- Each phone owns its movement and health. The host decides the lobby, picks, countdown time, shared hit IDs, pickups, positions, finishers and results.
+- Reliable combat events are scoped to race.startAt. The host orders pickup grants by spawn generation. Owners fire immediately and simulate projectiles from the launch event. The target checks contact and protection. The host consumes each shot on its first claim, then the owner applies damage and shares health. Keep projectile positions off the network.
 - Car states 20-30 times a second (`stateHz` 25): a second WebRTC data channel created on PeerJS's underlying `peerConnection` with `negotiated: true`, `ordered: false`, `maxRetransmits: 0` (label `wr-fast`, id 7). Check the channel properties on creation. The host immediately forwards accepted states with their original host-clock timestamps. Drop stale sequences, older timestamps and packets from another race. Progress rides in the same packets.
 - RemoteTrack replays the same car and rail physics from source time, including both network hops. The horizon adapts to packet age and jitter up to 0.52 s. Blend corrections in world space except wreck transitions and large jumps. Rendering and contact share the same pose. Skip stale contacts.
 - Fast ping/pong measures RTT. Clock estimates use fast probes and reliable sync/syncAck. Net stats in Settings defaults off (`wr_net_stats_v1`). The online HUD shows host-link ping and route (worst ping on host), highest remote timing jitter and correction size.
@@ -128,7 +129,7 @@ Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values and r
 
 ## Batches (V1)
 1. Driving: car, track, touch and keyboard controls, camera views, speed, lap timer, Web Audio sound/music, pause, GitHub Pages. (Built; now being improved.)
-2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch. (Built in v0.5, plus health and bump damage; power-ups/attacks not yet.)
+2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch. (Built in v0.5, plus health and bump damage.)
 3. Combat and polish: power-ups, health, wreck and respawn, sound, effects, menus, time trial.
 
 ## After V1 (do not build yet)
