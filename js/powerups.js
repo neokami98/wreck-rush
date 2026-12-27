@@ -37,7 +37,7 @@ function makePickups(track) {
     const width = branch ? track.cfg.shortcutPickupSpacing : track.cfg.pickupSpacing;
     for (let i = 0; i < 3; i++) {
       const d = (i - 1) * width;
-      points.push({ id: points.length, kind: row[i + 1], x: pose.x + pose.nx * d, z: pose.z + pose.nz * d });
+      points.push({ row, kind: row[i + 1], x: pose.x + pose.nx * d, z: pose.z + pose.nz * d });
     }
   }
   return points;
@@ -64,10 +64,10 @@ export class Combat {
     this.active = !!car;
     this.now = this.frameTime = this.sequence = this.revision = 0;
     this.warning = null;
+    this.lastRow = null;
     this.warnUntil = 0;
     for (const spot of this.pickups) {
       spot.ready = spot.generation = 0;
-      spot.requested = -1;
     }
     for (const shot of this.shots) shot.active = false;
     for (const p of this.players) {
@@ -90,7 +90,9 @@ export class Combat {
 
   _driveTarget(p, dt) {
     const c = p.pose, cfg = C.targets[p.num - 1];
-    if (c.updateHealth(dt, this.track) === 'respawned') p.progress = c.s;
+    if (c.updateHealth(dt, this.track) === 'respawned') {
+      p.progress += this.track.deltaS(this.track.wrapS(p.progress), c.s);
+    }
     if (c.wrecked) return;
     p.progress += cfg.speed * dt;
     c.s = this.track.wrapS(p.progress);
@@ -143,8 +145,13 @@ export class Combat {
   _ahead() {
     let best = Infinity, target = -1;
     for (let i = 0; i < COUNT; i++) {
-      const p = this.players[i], gap = p.progress - this.local.progress;
-      if (p.present && p.pose && !p.finished && !p.pose.wrecked && gap > 0 && gap < best) {
+      const p = this.players[i];
+      if (p === this.local || !p.present || !p.pose || p.finished || p.dead || p.pose.wrecked) continue;
+      // The last snapshot carries lap progress, while x/z have already been
+      // predicted to the present. Use that same visible position for targeting.
+      const visible = this.track.projectInto(p.pose.x, p.pose.z, this._proj);
+      const gap = p.progress + this.track.deltaS(p.pose.s, visible.s) - this.local.progress;
+      if (gap > 0 && gap < best) {
         best = gap;
         target = i;
       }
@@ -226,7 +233,7 @@ export class Combat {
           || spot.ready > this.now || !near(spot, m, C.pickupRadius)) return;
       this._publish({ op: 'grant', num: from, slot, spot: m.spot, generation: m.generation, ready: this.now + C.refill });
     } else if (m.op === 'fire') {
-      if (this._launch(p, m)) this.session.sendCombat(m, from);
+      if (this._launch(p, m)) this.session?.sendCombat(m, from);
     } else if (m.op === 'touch') {
       const shot = this._shot(m.id);
       if (!shot || shot.owner === from || p.dead) return;
@@ -292,14 +299,21 @@ export class Combat {
   }
 
   _collect(c) {
-    if (!this.local.slots.includes(null)) return;
+    // On the narrower shortcut the trigger circles overlap. Pick the nearest
+    // icon once per pass, even while a guest is waiting for a reliable grant.
+    let id = -1, closest = C.pickupRadius * C.pickupRadius;
     for (let i = 0; i < this.pickups.length; i++) {
       const spot = this.pickups[i];
-      if (spot.ready > this.now || spot.requested === spot.generation || !near(c, spot, C.pickupRadius)) continue;
-      spot.requested = spot.generation;
-      this._request({ op: 'take', num: this.self, spot: i, generation: spot.generation, x: c.x, z: c.z });
-      break;
+      if (spot.ready > this.now) continue;
+      const dx = spot.x - c.x, dz = spot.z - c.z, d2 = dx * dx + dz * dz;
+      if (d2 <= closest) { closest = d2; id = i; }
     }
+    if (id < 0) { this.lastRow = null; return; }
+    const spot = this.pickups[id];
+    if (spot.row === this.lastRow) return;
+    this.lastRow = spot.row;
+    if (!this.local.slots.includes(null)) return;
+    this._request({ op: 'take', num: this.self, spot: id, generation: spot.generation, x: c.x, z: c.z });
   }
 
   _route(s, distance) {
@@ -329,10 +343,10 @@ export class Combat {
       if (Math.abs(wall.lateral) > wall.halfWidth) s.hidden = true;
       return;
     }
-    const gap = t.progress - s.progress;
     const sc = this.track.shortcut;
     const before = this.track.wrapS(s.progress);
     const target = this.track.projectInto(t.pose.x, t.pose.z, this._proj);
+    const gap = t.progress + this.track.deltaS(t.pose.s, target.s) - s.progress;
     if (sc && before < sc.sFrom && before + advance >= sc.sFrom) s.branch = target.shortcut;
     if (sc && before > sc.sTo) s.branch = false;
     const ratio = sc && s.branch && before >= sc.sFrom && before < sc.sTo
@@ -367,9 +381,11 @@ export class Combat {
       const dist = Math.hypot(dx, dz);
       const blocked = p.shield > this.now || c.protectTimer > 0;
       if (p === this.local && !blocked && dist < this._closest) {
-        const closing = missile
-          ? (s.target === i || dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) < 0)
-          : (dx * Math.sin(c.travel) + dz * Math.cos(c.travel)) * c.speed > 0;
+        const heading = missile ? s.yaw : c.travel;
+        const along = dx * Math.sin(heading) + dz * Math.cos(heading);
+        const across = dx * Math.cos(heading) - dz * Math.sin(heading);
+        const closing = s.target === i || (Math.abs(across) < C.warningWidth
+          && (missile ? along < 0 : along * c.speed > 0));
         const range = C.warningSeconds * (missile ? C.missile.speed : Math.abs(c.speed));
         if (closing && dist < range) {
           this._closest = dist;

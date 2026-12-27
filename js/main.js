@@ -1014,8 +1014,8 @@ function boot() {
       hud.toast('BACK ON TRACK', false);
     }
 
-    // Car-to-car contact: local (authoritative) car vs remote cars.
-    if (!car.wrecked) {
+    // Keep homing shots tracking through their owner's wreck or finish.
+    {
       remotesBuf.length = 0;
       const nums = s.remoteNums();
       const nowMs = s.frameTime;
@@ -1026,7 +1026,7 @@ function boot() {
         if (s.sampleRemote(num, nowMs, o, true)) {
           combat.observe(num, o, o.lapsDone, o.started);
           o.num = num;
-          if (!race.finished && !combat.players[num].finished) remotesBuf.push(o);
+          if (!car.wrecked && !race.finished && !combat.players[num].finished) remotesBuf.push(o);
         }
       }
       if (remotesBuf.length) {

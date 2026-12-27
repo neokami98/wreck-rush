@@ -40,12 +40,39 @@ assert.deepEqual(game.local.slots, ['missile', null, null]);
 game.step(0, 2.99);
 assert.equal(game.local.slots[1], null);
 game.step(0, 3);
+game.step(0, 4);
 game.step(0, 6);
 assert.deepEqual(game.local.slots, Array(3).fill('missile'));
 game.step(0, 9);
 assert.equal(game.pickups[1].generation, 3);
 game.select(1); game.select(-1);
 assert.equal(game.local.selected, 2);
+
+// Straddling two shortcut triggers should grant only the nearest item.
+setup();
+const row = game.pickups.filter(p => p.row[4] === 'shortcut');
+game.local.pose.x = row[0].x * .45 + row[1].x * .55;
+game.local.pose.z = row[0].z * .45 + row[1].z * .55;
+advance(.1);
+assert.deepEqual(game.local.slots, [row[1].kind, null, null]);
+
+// A moving target on a bend appears ahead even though its snapshot was
+// ten metres behind us. Track the sampled car and keep the shooter immune.
+const moving = new Combat(track);
+moving.reset(carAt(100));
+moving.observe(0, moving.local.pose, 0, true);
+moving.remove(2); moving.remove(3);
+const bot = moving.players[1];
+bot.progress = 125;
+moving._driveTarget(bot, 0);
+bot.pose.s = bot.progress = 90;
+moving.local.slots[0] = 'missile';
+assert.ok(moving.fire());
+assert.equal(moving.shots[0].target, 1);
+bot.progress = 125;
+for (let i = 1; i <= 90; i++) moving.step(dt, i * dt);
+assert.equal(bot.pose.health, 65);
+assert.equal(moving.local.pose.health, 100);
 
 let target = setup(10, 220);
 game.players[2].present = true;
@@ -129,6 +156,10 @@ game.reset();
 assert.ok(!game.active && game.shots.every(s => !s.active));
 assert.ok(game.players.every(p => !p.shield && p.slots.every(x => !x)));
 assert.ok(game.pickups.every(p => p.ready === 0));
+game.reset(carAt(45));
+game.step(0, 0);
+assert.deepEqual(game.local.slots, ['missile', null, null]);
+assert.equal(game.sequence, 0);
 console.log('Inventory, pursuit, straight shots, mine interception, Shield, wreck, finish, leave and reset passed.');
 
 // Drop fast snapshots. Model reliable retransmission by delaying every fifth

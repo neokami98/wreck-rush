@@ -116,10 +116,10 @@ export const CONFIG = {
     bpm: 122,
   },
 
-  // Online multiplayer (v0.5): host star, up to 4 phones, 3 laps on the same track.
+  // Racing combat. Distances in metres and durations in seconds unless specified.
   combat: {
     slots: 3, pickupRadius: 2.35, refill: 3, swipePx: 28,
-    shieldSeconds: 5, warningSeconds: 1.4, warningHold: 0.35, vibrationMs: 65,
+    shieldSeconds: 5, warningSeconds: 1.4, warningWidth: 4, warningHold: 0.35, vibrationMs: 65,
     poolSize: 96, reportGrace: 1.5,
     missile: { damage: 35, speed: 75, radius: 1.85, lifetime: 70, seekRange: 38, lateralSpeed: 30 },
     mine: { damage: 40, lifetime: 30, radius: 1.85, drop: 3.5, throw: 28, flight: 0.46, height: 4 },
