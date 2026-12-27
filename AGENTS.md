@@ -6,10 +6,16 @@ Mobile-first 3D combat racing game for 2-4 friends, inspired by the arcade comba
 - Build only the task you are asked for. Do not start the next one.
 - Change only what is requested. Never remove working features.
 - Read only the files you need. Edit files in place; do not rewrite unchanged files.
-- Keep testing lean: syntax and import checks plus a short logic test of what changed. No elaborate browser harnesses; the user tests on a real phone. Stop any server you start.
+- Follow Testing and Report below. Stop any server you start.
 - Keep replies short: what changed, how to test, anything unfinished. Do not paste code into chat.
 - Be honest about what you could not test.
-- After each working change: bump VERSION in js/config.js, commit, and push to origin main. Never force push. If the push fails, do not retry or work around it; tell the user.
+- Commit locally after each working step. After checks pass, bump VERSION in js/config.js and push to origin main. Never force push. If the push fails, do not retry or work around it; tell the user.
+
+## Testing
+Run every applicable check in [the combat plan](docs/powerups.md#testing), including syntax and imports, all three Node suites, delayed and lossy health agreement, two-player browser firing and warnings, console errors, all cameras at both landscape sizes, High/Low frame time under effects and the listed regressions.
+
+## Report
+Follow [the report requirements](docs/powerups.md#report). Record Pass, Fail or Not tested for each check, method, measurements and reasons for untested checks, changed files, problems, tuning choices and next-round checks. Never mark an unrun check Pass.
 
 ## Priorities
 Smooth and quick to respond, lowest practical latency, quality over quantity, fun over realism.
@@ -39,10 +45,10 @@ More maps and modes will be added later: keep map data, mode rules, cars and pow
 
 ## Controls (landscape)
 - The car accelerates by itself.
-- Left thumb: steer left and right. Right thumb: drift/brake, fire, two power-up slots.
+- Left thumb: steer left and right. Right thumb: drift/brake, fire, three power-up slots.
 - Steer buttons are compact, bottom-left, and must not cover the road. Their invisible touch area is larger than what is drawn.
 - Drift/brake with steering drifts. Drift/brake alone slows; held at standstill, it reverses.
-- Tap fire: shoot or use forward. Swipe down on fire: backward. Tap the other slot to switch.
+- Tap a slot to select. Fire forward on release or backward immediately on crossing the downward swipe threshold.
 - Laptop testing: arrows/WASD steer and brake, Space drift, E fire, Q fire backward, Tab switch, C camera view, Esc pause.
 - Typing: while a text field (input, textarea, contenteditable) is focused, game keys are ignored so Q/W/E/A/S/D, Space, Tab and arrows type normally. Settings sliders (range inputs) are not text fields. A text field taking focus clears held driving keys, and driving keys work normally again after leaving it.
 - Touch: small camera and pause buttons in the HUD next to fullscreen. Camera view and graphics can also be picked in Settings.
@@ -99,22 +105,14 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Send reliable goodbye on Leave and non-persisted pagehide, never on minimise. Host goodbye returns guests to the menu. Guest goodbye frees the slot. During countdown and racing the 10 s silence rule and link-close removal still apply to active racers. Waiting guests remain exempt.
 
 ## Damage and bumps (v0.5.1)
-- 100 health, HUD bar. Solo stays at full health; walls only slow (never damage). No power-ups or attacks yet (Shots/Mines/etc. remain for the next batch).
+- 100 health, HUD bar. Normal solo stays at full health. Walls only slow. See [combat rules](docs/powerups.md) for attacks, counters and hidden test mode.
 - Two collision circles per car (`bump.radius` 1.02, `circleOffset` 0.95). Each phone separates its own car by up to 0.2 m per fixed step. Closing hits deliver a capped kick over 0.15 s. Sideways motion decays independently of tyre grip. Light rubbing only separates the cars. Use the rotated body footprint for rail clearance, redirect trapped overlap along the rail and cancel any remaining outward shove on impact.
 - Rammer: whoever closes faster; closer than `rammerMargin` 0.6 m/s or `rammerMarginShare` 8% of closing speed (whichever is larger) is a head-on. Closing speed ≥ `solidSpeed` 5 m/s: victim 4 (`victimSolidDamage`), rammer 0. ≥ `hardSpeed` 12 m/s: victim 10 (`victimHardDamage`), rammer 5 (`rammerHardDamage`). Head-on: both take the victim value. A pair must separate by `releaseGap` beyond contact and wait at least `pairCooldown` 1 s between damaging hits. No damage in the first 3 s or while protected.
 - Both phones predict local contact effects and impulse immediately. Report every qualifying impact reliably, even if the rammer takes zero damage. The host accepts the first report referencing the previous pair ID in this race and sends both owners one numbered hit with mirrored roles and normals. Each owner applies damage once. A missed contact also gets its shove and effects on confirmation.
 - Effects: closing ≥ `fxSpeed` 2.2 m/s triggers sparks, impact sound and small camera shake on both phones (per-pair `fxCooldown` 0.3 s; Low graphics cuts sparks to ~30%). Below `health.low` 30 the car smokes (local and remote). At 0: wreck burst + sound, car hidden/wrecked for `wreckRespawn` 3 s, then respawns on the nearest centreline point facing forward with full health and `protection` 2 s of flashing protection (no damage dealt or taken).
 
-## Power-ups (picked up on track, hold 2)
-- Boost: 2 s burst of speed
-- Shot: homes on the nearest car in the fired direction, 35 damage, able to reach a distant leader
-- Mine: dropped behind or thrown ahead, 40 damage
-- Shield: blocks hits for 5 s
-- Repair: +50 health
-Pickups sit in rows at fixed points so nobody goes without. Cars that fall behind get a gentle speed help.
-
-## Damage (planned additions with power-ups)
-100 health. Hard wall hits should not damage in V1 (walls only slow); Shots, Mines and heavy car contact will reduce health with power-ups. Below 30 the car smokes. At 0 it is wrecked, respawns on track after 3 s and is protected for 2 s. (v0.5 implements the shared health/wreck/respawn/protection system and car-to-car bump damage above.)
+## Power-ups and attack damage
+Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values and round order. Racing has three slots. Round 1 includes Missile, Mine and Shield. Nitro, Repair, Bolts, Shockwave (Barge), Storm and catch-up belong to racing in Round 2. Pickup rows do not change trackVersion.
 
 ## Networking
 - Star layout: friends connect to the host; the host relays. PeerJS 1.5.5 (exact version, CDN script tag setting `window.Peer`) is only used for signalling and the reliable lobby/event channel.
@@ -135,6 +133,6 @@ Pickups sit in rows at fixed points so nobody goes without. Cars that fall behin
 
 ## After V1 (do not build yet)
 1. A second race map.
-2. Battle mode: compact arena, 3-minute round, points for damage plus a bonus per wreck, wrecked cars respawn, highest score wins. Adds Barge (shockwave that knocks nearby cars back) and Bolt (three unguided missiles).
+2. Battle mode: compact arena, 3-minute round, points for damage plus a bonus per wreck, wrecked cars respawn, highest score wins.
 3. Competitive AI opponents.
-4. More maps. Shock (storms that slow the leading cars) may be added for racing.
+4. More maps.
