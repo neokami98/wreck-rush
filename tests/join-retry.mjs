@@ -2,7 +2,20 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Net } from '../js/net.js';
-import { MpSession } from '../js/modes/mp.js';
+import { MpSession, consumeRoomCode } from '../js/modes/mp.js';
+
+// An invitation is consumed once, leaving unrelated parameters and fragments.
+{
+  const base = 'https://neokami98.github.io/wreck-rush/';
+  const url = new URL('?debug=1&room=aB29#race', base);
+  assert.equal(consumeRoomCode(url), 'AB29');
+  assert.equal(url.href, base + '?debug=1#race');
+  assert.equal(consumeRoomCode(url), '');
+  for (const query of ['', '?room=', '?room=ABC', '?room=ABCDE', '?room=AB-CD',
+    '?room=A%20BC', '?room=ABCD&room=EFGH', '?room=0ABC', '?room=O1IL']) {
+    assert.equal(consumeRoomCode(new URL(query, base)), '');
+  }
+}
 
 class FakeLink {
   constructor() {
@@ -40,6 +53,15 @@ function pair() {
   a.remote = b;
   b.remote = a;
   return [a, b];
+}
+
+// Both channels accept writes, but neither data nor close reaches the other
+// end. Even explicit local teardown leaves the remote link looking open.
+function goSilent(guest) {
+  const a = guest.link, b = a.remote;
+  a.send = a.sendFast = b.send = b.sendFast = () => true;
+  a.remote = b.remote = null;
+  return b;
 }
 
 // Fake guest transports. Each join() is one attempt; behavior(rec, net) decides
@@ -367,6 +389,46 @@ function player(setup, clock, name = 'Sam', start = 1) {
   assert.deepEqual(net.violations, []);
 }
 
+// A suspended host can remain unreachable long after the normal join budget.
+{
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock);
+  g.guestPick({ ready: true });
+  const slot = h.info(1);
+  const old = goSilent(g);
+  const first = g.net.active;
+  g.net.behavior = rec => {
+    if (rec.n === 2) return; // hung handshake
+    rec.handlers.onError(rec.n % 2 ? { code: 'not-found' } : { code: 'server', type: 'network' });
+  };
+  advanceTo(g, clock, 9999);
+  assert.equal(g.net.attempts.length, 1);
+  advanceTo(g, clock, 10000);
+  assert(first.closed && first.netClosed && first.link.closed, 'silent guest must tear down its peer and link');
+  advanceTo(g, clock, 300000);
+  assert(!g.closed && g.awaySince === 0 && !old.closed);
+  assert(g.net.attempts.length > 5 && g.net.attempts.length < 40);
+  h.update();
+  assert(slot.away && !h.hostStart());
+  g.net.behavior = connect(setup);
+  advanceTo(g, clock, 313000);
+  assert(old.closed && g.awaySince == null && h._canStart());
+  for (let i = 0; i < 2; i++) {
+    const stale = goSilent(g);
+    const n = g.net.attempts.length;
+    clock.t += 15000;
+    g.onVisible(); g.onVisible();
+    assert.equal(g.net.attempts.length, n + 1);
+    assert(stale.closed && !slot.away && h._canStart());
+    assert.equal(h.info(1), slot);
+    assert.deepEqual(h.players.map(p => p.name), ['Host', 'Sam']);
+    assert.equal(slot.colour, 2);
+    assert.equal(g.selfNum, 1);
+  }
+  assert.deepEqual(g.net.violations, []);
+  assert(g.net.attempts.every(a => a.code === 'ABCD'));
+}
+
 // No lobby deadline in either direction. Link loss reserves the slot even
 // while someone else joins with exactly the same name and preferred colour.
 {
@@ -386,7 +448,8 @@ function player(setup, clock, name = 'Sam', start = 1) {
   clock.t += 1000;
   h.update(); g.update();
   assert(!h.info(1).away && g.awaySince == null);
-  link.close();
+  assert(link.closed && g.link !== link);
+  g.link.close();
   assert(h.info(1).away && !h.hostStart());
   const other = player(setup, clock);
   assert.equal(other.selfNum, 2);
@@ -419,6 +482,27 @@ function player(setup, clock, name = 'Sam', start = 1) {
   back.leave();
   advanceTo(back, clock, clock.t + 60000);
   assert.equal(back.net.attempts.length, 1);
+}
+
+// Removal while the return path is dead rejects the resume token. Leave
+// cancels pending retries, and a received goodbye stays final on visibility.
+for (const action of ['remove', 'leave', 'goodbye']) {
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock);
+  if (action === 'goodbye') h.leave();
+  else {
+    goSilent(g);
+    clock.t = 10001;
+    h.update(); g.update();
+    if (action === 'remove') h.removeAway(1);
+    else g.leave();
+  }
+  advanceTo(g, clock, clock.t + 1500);
+  assert(g.closed);
+  g.onVisible();
+  advanceTo(g, clock, clock.t + 90000);
+  assert.equal(g.net.attempts.length, action === 'remove' ? 2 : 1);
+  if (action === 'remove') assert(!h.info(1));
 }
 
 // Waiting guests survive an active race. Results retain returning racers
@@ -457,6 +541,30 @@ function player(setup, clock, name = 'Sam', start = 1) {
   assert(g.closed && g.phase === 'left');
 }
 
+// A waiting phone stays in the waiting lobby even if the host is racing.
+// A finisher reconnecting after results must get the results back.
+{
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock);
+  g.guestPick({ ready: true });
+  assert(h.hostStart());
+  const waiting = player(setup, clock, 'Next');
+  const old = goSilent(waiting);
+  for (let i = 0; i < 12; i++) {
+    clock.t += 1000;
+    h.update(); g.update(); waiting.update();
+  }
+  assert(old.closed && waiting.waiting && waiting.selfNum === 2 && h.phase === 'race');
+  h._finishRace();
+  const previous = goSilent(g);
+  clock.t += 15000;
+  h.update(); g.update();
+  assert(g.awaySince != null && !h.hostRematch());
+  advanceTo(g, clock, clock.t + 1500);
+  assert(previous.closed && g.phase === 'results' && g.selfNum === 1);
+  assert(h.hostRematch());
+}
+
 // A silent racer or host still times out during countdown/racing.
 for (const phase of ['countdown', 'race']) {
   const clock = makeClock(), setup = makeHost(clock), h = setup.host;
@@ -465,10 +573,12 @@ for (const phase of ['countdown', 'race']) {
   assert(h.hostStart());
   if (phase === 'race') { clock.t = 4000; h.update(); g.update(); }
   assert.equal(h.phase, phase);
-  g.link.send = g.link.sendFast = g.link.remote.send = g.link.remote.sendFast = () => false;
+  goSilent(g);
   clock.t += 10001;
+  g.onVisible();
   h.update(); g.update();
   assert(!h.info(1) && !h.closed && g.closed);
+  assert.equal(g.net.attempts.length, 1);
 }
 
 // Drive the real signalling wrapper with fake PeerJS and a manual clock.
@@ -477,7 +587,7 @@ for (const phase of ['countdown', 'race']) {
   class Peer extends EventEmitter {
     constructor(id) { super(); this.id = id; peers.push(this); this.calls = 0; }
     disconnect() { this.disconnected = true; this.emit('disconnected'); }
-    reconnect() { this.disconnected = false; this.calls++; }
+    reconnect() { assert(this.disconnected); this.disconnected = false; this.calls++; }
     destroy() { this.destroyed = true; this.emit('close'); }
   }
   const net = new Net({ peerClass: Peer });
@@ -519,7 +629,14 @@ for (const phase of ['countdown', 'race']) {
   peers[2].emit('open');
   assert(peers.every(p => p.id === 'wreckrush-neon-ABCD'));
   assert(!h.reconnecting && h.phase === 'race' && g.phase === 'race');
+  // Visibility refreshes even a nominally healthy registration.
+  const healthy = g.link;
+  h.onVisible(); h.onVisible();
+  assert.equal(peers[2].calls, 1);
+  assert(h.reconnecting && !healthy.closed && g.link === healthy);
+  peers[2].emit('open');
+  assert(!h.reconnecting && h.phase === 'race' && g.phase === 'race');
   h.leave();
   assert(g.closed);
 }
-console.log('Service recovery, away slots, Remove, results, goodbyes and race timeout — ok');
+console.log('Room URLs, signalling and silent recovery, away slots, Remove, results, goodbyes and race timeout — ok');

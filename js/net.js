@@ -234,6 +234,9 @@ export class Net {
       if (this.closed) return;
       const peer = this.peer;
       if (deadline <= now()) schedule();
+      // A suspended signalling socket may still claim to be open. Cycle
+      // only signalling, once, unless registration is already in progress.
+      if (visible && registered && deadline === Infinity) schedule();
       if (retryAt === Infinity && (peer?.destroyed || (deadline === Infinity && peer?.disconnected))) schedule();
       if (retryAt === Infinity || (!visible && now() < retryAt)) return;
       if (!peer || peer.destroyed) {

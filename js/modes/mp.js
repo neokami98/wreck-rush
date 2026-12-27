@@ -20,6 +20,18 @@ export function sanitizeCode(raw) {
   return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
+// Shared links must contain one complete room code. Do not silently strip
+// punctuation or truncate a malformed invitation into a different room.
+export function consumeRoomCode(url) {
+  const values = url.searchParams.getAll('room');
+  const { codeLength, codeAlphabet } = CONFIG.multiplayer;
+  if (values.length !== 1 || values[0].length !== codeLength || /[^a-z0-9]/i.test(values[0])) return '';
+  const code = values[0].toUpperCase();
+  for (const ch of code) if (!codeAlphabet.includes(ch)) return '';
+  url.searchParams.delete('room');
+  return code;
+}
+
 export function sanitizeName(raw, fallback = '') {
   const s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 10).trim();
   return s || fallback;
@@ -172,7 +184,16 @@ export class MpSession {
   }
 
   onVisible() {
-    if (!this.closed && this.role === 'host') this._room?.poll?.(true);
+    if (this.closed) return;
+    if (this.role === 'host') return this._room?.poll?.(true);
+    if (this._racing()) return;
+    const now = this.now();
+    if (this._welcomed) this._checkHostSilence(now);
+    else if (this._resuming && this._retryAt === Infinity && now >= this._joinDeadline) {
+      this._attemptFailed({ code: 'timeout' });
+    }
+    // Bypass a pending backoff on foregrounding, never an in-flight join.
+    if (this._resuming && this._retryAt !== Infinity) this._startJoinAttempt();
   }
 
   _racing() {
@@ -792,6 +813,15 @@ export class MpSession {
     this._retryLater();
   }
 
+  _checkHostSilence(now) {
+    if (now - this._hostSeen < this.cfg.silentMs) return false;
+    // WebRTC may accept sends indefinitely on a suspended connection.
+    // Preserve the last receive time across every attempt for the Away UI.
+    this.awaySince = this._hostSeen;
+    this._guestLinkClosed();
+    return true;
+  }
+
   _startJoinAttempt() {
     if (this.closed || this.phase !== 'joining') return;
     const attempts = this._joinAttempts();
@@ -1027,6 +1057,10 @@ export class MpSession {
     }
     if (msg.t === 'reject') {
       if (this._resuming) {
+        if (msg.reason !== 'removed' && msg.reason !== 'version') {
+          this._attemptFailed({ code: msg.reason });
+          return;
+        }
         this._hostLost('Your reserved slot is no longer available.', 'removed');
         return;
       }
@@ -1211,14 +1245,14 @@ export class MpSession {
       return;
     }
     if (!this._welcomed) return;
+    if (!this._racing() && this._checkHostSilence(now)) return;
     if (now - this._lastPing >= this.cfg.pingMs) {
       this._lastPing = now;
       this.link.sendFast({ t: 'ping', ts: now });
     }
-    if (now - this._hostSeen > this.cfg.silentMs) {
-      if (this._racing()) return this._hostLost('Host connection lost.', 'host-silent');
-      this.awaySince ??= this._hostSeen;
-    } else this.awaySince = null;
+    if (this._racing() && now - this._hostSeen > this.cfg.silentMs) {
+      return this._hostLost('Host connection lost.', 'host-silent');
+    }
     if (now >= this._nextSync) {
       this._sendSync(now);
       if (this._syncBurst > 0) {

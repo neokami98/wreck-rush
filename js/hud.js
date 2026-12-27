@@ -479,12 +479,12 @@ export class Hud {
     this.elMenuMsg.classList.toggle('hidden', !msg);
   }
 
-  showJoin() {
+  showJoin(code = '') {
     if (!this.elJoin) return;
     this.setJoinStatus('', '');
-    if (this.elJoinCode) this.elJoinCode.value = '';
+    if (this.elJoinCode) this.elJoinCode.value = code;
     this.elJoin.classList.remove('hidden');
-    if (this.elJoinCode) {
+    if (this.elJoinCode && !code) {
       try { this.elJoinCode.focus(); } catch (err) { /* ignore */ }
     }
   }

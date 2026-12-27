@@ -5,7 +5,7 @@ import MAP from './maps/neon-loop.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
 import { RaceMode } from './modes/race.js';
-import { MpSession, generateCode, sanitizeCode, sanitizeName, sanitizeColour } from './modes/mp.js';
+import { MpSession, consumeRoomCode, generateCode, sanitizeCode, sanitizeName, sanitizeColour } from './modes/mp.js';
 import { ContactResolver } from './modes/mp-rules.js';
 import { Net } from './net.js';
 import { Input } from './input.js';
@@ -539,7 +539,7 @@ function boot() {
     const s = activeSession;
     if (!s || s.role !== 'host' || s.phase !== 'lobby') return;
     const text = 'Join my Wreck Rush race! Code: ' + s.code;
-    const url = 'https://neokami98.github.io/wreck-rush/';
+    const url = 'https://neokami98.github.io/wreck-rush/?room=' + s.code;
     if (navigator.share) {
       try {
         await navigator.share({ text, url });
@@ -1305,8 +1305,16 @@ function boot() {
   requestAnimationFrame(frame);
   window.__wrBooted = true;
 
+  const url = new URL(window.location.href);
+  const room = consumeRoomCode(url);
+  if (room) {
+    window.history.replaceState(window.history.state, '', url.href);
+    hud.showJoin(room);
+    submitJoin();
+  }
+
   // Optional test hook (only with ?debug in the URL).
-  if (new URLSearchParams(window.location.search).has('debug')) {
+  if (url.searchParams.has('debug')) {
     window.__wrDebug = { car, track, input, renderer };
   }
 }
