@@ -11,7 +11,7 @@ import { RemoteTrack, decodeState, encodeState, packFlags, FLAG } from './mp-rul
 
 function clonePlayer(p) {
   return {
-    num: p.num, name: p.name, colour: p.colour, ready: !!p.ready,
+    num: p.num, name: p.name, colour: p.colour, ready: !!p.ready, away: !!p.away,
     ping: Math.round(p.ping), route: p.link?.route || p.route || '', isHost: !!p.isHost, waiting: !!p.waiting,
   };
 }
@@ -92,6 +92,11 @@ export class MpSession {
     this._joinAttempt = 0;
     this._joinToken = 0;
     this._hostPhase = 'lobby';
+    this.reconnecting = false;
+    this.awaySince = null;
+    this._retryAt = Infinity;
+    this._retryDelay = this.cfg.retryMs;
+    this._removed = new Set();
 
     // Callbacks (assigned by main.js / the simulation):
     this.onHostReady = null;
@@ -103,6 +108,7 @@ export class MpSession {
     this.onRemovePlayer = null;
     this.onRemoteBump = null;
     this.onResults = null;
+    this.onResultsPresence = null;
     this.onClosed = null;
   }
 
@@ -151,8 +157,11 @@ export class MpSession {
 
     const onError = (err) => this._emit('onError', err);
     this._room = this.net.host(code, {
+      now: this.now,
+      onReconnecting: () => { this.reconnecting = true; },
       onReady: () => {
         if (this.closed) return;
+        this.reconnecting = false;
         this._emit('onHostReady', { code: this.code, state: this._lobbyState() });
         this._broadcastRoster();
       },
@@ -162,12 +171,45 @@ export class MpSession {
     return this;
   }
 
+  onVisible() {
+    if (!this.closed && this.role === 'host') this._room?.poll?.(true);
+  }
+
+  _racing() {
+    return this.phase === 'race' || this.phase === 'countdown';
+  }
+
+  _isAway(p) {
+    return !p.isHost && (!p.link || p.away || this.now() - p.lastSeen > this.cfg.silentMs);
+  }
+
+  removeAway(num) {
+    const p = this._player(num);
+    if (this.role !== 'host' || this.closed || !p || !this._isAway(p)
+        || (this._racing() && !p.waiting)) return;
+    this._removed.add(p.token);
+    this._removePlayer(num, 'removed');
+  }
+
+  _presenceChanged() {
+    if (this.phase === 'results') this._emit('onResultsPresence', this.players.map(clonePlayer));
+    this._broadcastRoster();
+  }
+
+  _seen(p, now) {
+    p.lastSeen = now;
+    if (p.away) {
+      p.away = false;
+      this._presenceChanged();
+    }
+  }
+
   _canStart() {
     if (this.phase !== 'lobby' || this.players.length < 2) return false;
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[i];
       if (p.isHost) continue; // the host starts the race; every guest must be ready
-      if (p.waiting || !p.ready) return false;
+      if (p.waiting || !p.ready || this._isAway(p)) return false;
     }
     return true;
   }
@@ -195,7 +237,15 @@ export class MpSession {
     link.onFast = (msg) => this._onHostFast(link, msg);
     link.onClose = () => {
       this.pending.delete(link);
-      if (link.num != null) this._removePlayer(link.num, 'left', 'left');
+      const p = this._player(link.num);
+      if (this.closed || !p || p.link !== link) return;
+      if (!p.confirmed || (this._racing() && !p.waiting)) {
+        this._removePlayer(p.num, 'left');
+      } else {
+        p.link = null;
+        p.away = true;
+        this._presenceChanged();
+      }
     };
   }
 
@@ -207,45 +257,60 @@ export class MpSession {
       this._closeSoon(link);
       return;
     }
-    if (this.players.length >= this.cfg.maxPlayers) {
-      link.send({ t: 'reject', reason: 'full', max: this.cfg.maxPlayers });
+    // Only this guest and the host see the random session token. Never
+    // serialize it in a roster or identify a returning player by name.
+    const token = msg.token;
+    let p = this.players.find(q => !q.isHost && q.token === token);
+    if (typeof token !== 'string' || !token || !Number.isSafeInteger(msg.attempt)
+        || this._removed.has(token) || (msg.resume && !p)) {
       this.pending.delete(link);
+      link.send({ t: 'reject', reason: 'removed' });
       this._closeSoon(link);
       return;
     }
-    let num = -1;
-    for (let i = 1; i < this.cfg.maxPlayers; i++) {
-      if (!this._player(i)) { num = i; break; }
-    }
-    if (num < 0) {
-      link.send({ t: 'reject', reason: 'full', max: this.cfg.maxPlayers });
+    if (p && (msg.attempt <= p.attempt || (this._racing() && !p.waiting))) {
       this.pending.delete(link);
       this._closeSoon(link);
       return;
     }
     this.pending.delete(link);
-    let colour = sanitizeColour(msg.colour, this.colourCount);
-    if (!this._colourFree(colour, num)) {
-      for (let i = 0; i < this.colourCount; i++) {
-        if (this._colourFree(i, num)) { colour = i; break; }
+    if (!p) {
+      if (this.players.length >= this.cfg.maxPlayers) {
+        link.send({ t: 'reject', reason: 'full', max: this.cfg.maxPlayers });
+        this._closeSoon(link);
+        return;
       }
+      let num = 1;
+      while (this._player(num)) num++;
+      let colour = sanitizeColour(msg.colour, this.colourCount);
+      if (!this._colourFree(colour, num)) {
+        colour = 0;
+        while (!this._colourFree(colour, num)) colour++;
+      }
+      p = this._mkPlayer(num, sanitizeName(msg.name), colour, false);
+      p.token = token;
+      p.waiting = this.phase !== 'lobby';
+      p.track = new RemoteTrack();
+      this.players.push(p);
+      this.players.sort((a, b) => a.num - b.num);
     }
-    const p = this._mkPlayer(num, sanitizeName(msg.name), colour, false);
+    const old = p.link;
     p.link = link;
-    link.refreshRoute?.();
-    p.waiting = this.phase !== 'lobby';
+    p.attempt = msg.attempt;
     p.lastSeen = now;
-    p.track = new RemoteTrack();
-    link.num = num;
-    this.players.push(p);
-    this.players.sort((a, b) => a.num - b.num);
-
+    // A reconnecting guest must receive the welcome before it can unblock
+    // Start or Rematch, even when its previous READY flag is still set.
+    p.away = !!msg.resume;
+    p.awaitingWelcome = true;
+    link.num = p.num;
+    link.refreshRoute?.();
+    if (old && old !== link) old.close();
     link.send({
-      t: 'welcome', th: now, num, code: this.code, hostNum: 0, version: this.version,
+      t: 'welcome', th: now, num: p.num, code: this.code, hostNum: 0, version: this.version,
       waiting: p.waiting, state: this._lobbyState(),
+      results: this.phase === 'results' && !p.waiting ? this.race.results : null,
     });
-    if (this.phase === 'lobby') this._broadcastRoster();
-    else this._sendLobbyToWaiting();
+    this._presenceChanged();
   }
 
   _onHostMessage(link, msg) {
@@ -253,13 +318,18 @@ export class MpSession {
     const now = this.now();
     link.lastSeen = now;
     if (link.num == null) {
-      if (msg.t === 'hello') this._acceptGuest(link, msg);
+      if (this.pending.has(link) && msg.t === 'hello') this._acceptGuest(link, msg);
       return;
     }
     const p = this._player(link.num);
-    if (!p) return;
-    p.lastSeen = now;
+    if (!p || p.link !== link) return;
+    if (p.awaitingWelcome && msg.t !== 'joined' && msg.t !== 'leave') return;
+    this._seen(p, now);
     switch (msg.t) {
+      case 'joined':
+        p.confirmed = true;
+        p.awaitingWelcome = false;
+        break;
       case 'pick': {
         if (msg.name != null) p.name = sanitizeName(msg.name, p.name);
         if (msg.colour != null) {
@@ -300,7 +370,9 @@ export class MpSession {
     link.lastSeen = now;
     const num = link.num;
     const p = this._player(num);
-    if (!p) return;
+    if (!p || p.link !== link) return;
+    if (p.awaitingWelcome) return;
+    this._seen(p, now);
     if (msg.t === 'ping') {
       link.sendFast({ t: 'pong', ts: msg.ts, th: now });
       return;
@@ -585,10 +657,12 @@ export class MpSession {
       if (p && p.link) p.link.send(msg);
     }
     this._emit('onResults', { results, isHost: true });
+    this._presenceChanged();
   }
 
   hostRematch() {
     if (this.role !== 'host' || this.closed || this.phase !== 'results') return false;
+    if (this.players.some(p => this._isAway(p))) return false;
     this.phase = 'lobby';
     this.race = null;
     this.standings = null;
@@ -612,7 +686,9 @@ export class MpSession {
     const link = p.link;
     p.link = null;
     if (link) {
-      if (reason === 'silent') {
+      if (reason === 'removed') {
+        link.send({ t: 'closed', reason, message: 'Removed from the room by the host.' });
+      } else if (reason === 'silent') {
         try { link.send({ t: 'closed', reason: 'removed', message: 'Removed from the race (connection lost).' }); } catch (err) { /* ignore */ }
       }
       this._closeSoon(link);
@@ -640,13 +716,8 @@ export class MpSession {
           race.endAt = race.endAt == null ? soon : Math.min(race.endAt, soon);
         }
       }
-      if (this.phase === 'lobby') this._broadcastRoster();
-      else this._sendLobbyToWaiting();
-    } else if (this.phase === 'lobby') {
-      this._broadcastRoster();
-    } else {
-      this._sendLobbyToWaiting();
     }
+    this._presenceChanged();
     this._emit('onRemovePlayer', { num, name: p.name, reason, waiting: !inRace });
   }
 
@@ -680,6 +751,9 @@ export class MpSession {
       name: sanitizeName(profile.name),
       colour: sanitizeColour(profile.colour, this.colourCount),
     };
+    this._token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    this._resuming = false;
+    this._serviceError = null;
     this._joinStart = this.now();
     this._joinAttempt = 0;
     this._joinToken = 0;
@@ -689,15 +763,33 @@ export class MpSession {
 
   // Total wait and attempt count for the menu's "Connecting..." line.
   joinProgress() {
-    if (this.role !== 'guest' || this.phase !== 'joining') return null;
+    if (this.role !== 'guest' || this.phase !== 'joining' || this._resuming) return null;
     const attempts = this._joinAttempts();
     const total = Math.round((this.cfg.joinTimeoutMs * attempts) / 1000);
     const elapsed = Math.min(total, Math.max(0, Math.floor((this.now() - this._joinStart) / 1000)));
-    return { attempt: this._joinAttempt, attempts, elapsed, total };
+    return { attempt: this._joinAttempt, attempts: this._serviceError ? null : attempts, elapsed, total };
   }
 
   _joinAttempts() {
     return Math.max(1, this.cfg.joinAttempts || 1);
+  }
+
+  _retryLater() {
+    this._joinToken++;
+    this._teardownNet();
+    this._retryAt = this.now() + this._retryDelay;
+    this._retryDelay = Math.min(this.cfg.retryMaxMs, this._retryDelay * 2);
+  }
+
+  _guestLinkClosed() {
+    if (this.closed) return;
+    if (this.phase === 'joining') return this._attemptFailed({ code: 'host-closed' });
+    if (this._racing()) return this._hostLost('Host connection lost.', 'host-silent');
+    this.awaySince ??= this.now();
+    this._resuming = true;
+    this._welcomed = false;
+    this.phase = 'joining';
+    this._retryLater();
   }
 
   _startJoinAttempt() {
@@ -707,7 +799,8 @@ export class MpSession {
     const token = ++this._joinToken;
     const now = this.now();
     const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * attempts;
-    this._joinDeadline = Math.min(now + this.cfg.joinTimeoutMs, totalEnd);
+    this._retryAt = Infinity;
+    this._joinDeadline = Math.min(now + this.cfg.joinTimeoutMs, this._resuming ? Infinity : totalEnd);
     this._hostSeen = now;
     this._welcomed = false;
     this.link = null;
@@ -728,42 +821,46 @@ export class MpSession {
           link.onFast = (msg) => { if (this._joinToken === token) this._onGuestFast(msg); };
           link.onClose = () => {
             if (this.closed || this._joinToken !== token) return;
-            if (this.phase === 'joining') this._attemptFailed({ code: 'host-closed' });
-            else this._hostLost('Host closed the room.', 'host-left');
+            this._guestLinkClosed();
           };
           this._helloAt = this.now();
-          link.send({ t: 'hello', version: this.version, name: this.profile.name, colour: this.profile.colour });
+          link.send({ t: 'hello', version: this.version, name: this.profile.name, colour: this.profile.colour,
+            token: this._token, attempt: this._joinAttempt, resume: this._resuming });
         },
         onError: (err) => {
           if (current()) this._attemptFailed(err);
         },
         onClose: () => {
-          if (current()) this._attemptFailed({ code: 'host-closed' });
+          if (this._joinToken === token) this._guestLinkClosed();
         },
       });
     } catch (err) {
-      if (current()) this._attemptFailed({ code: (err && err.code) || 'unknown' });
+      if (current()) this._attemptFailed({ code: 'server', type: err.type || err.name || 'network' });
       return;
     }
     // A synchronous failure/retry inside net.join() already tore down the net.
     if (!this.closed && this._joinToken === token) this._room = room;
   }
 
-  // A timed-out or dropped handshake retries with a clean connection; wrong
-  // code, full room, version mismatch and service errors fail straight away.
   _attemptFailed(err) {
     if (this.closed || this.phase !== 'joining') return;
-    const code = err && err.code;
-    const attempts = this._joinAttempts();
-    const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * attempts;
-    const retryable = code === 'timeout' || code === 'host-closed';
-    if (retryable && this._joinAttempt < attempts && this.now() < totalEnd) {
+    const code = err?.code;
+    const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * this._joinAttempts();
+    const service = code === 'server' || code === 'network' || code === 'socket-error'
+      || code === 'socket-closed' || code === 'server-error' || code === 'disconnected';
+    if (service) this._serviceError = { code: 'server', type: err.type || code };
+    if (this._resuming) {
+      // The host may still be reclaiming its signalling id.
+      this._retryLater();
+    } else if (this._serviceError && (service || code === 'timeout' || code === 'host-closed')) {
+      if (this.now() < totalEnd) this._retryLater();
+      else this._failJoin(this._serviceError);
+    } else if ((code === 'timeout' || code === 'host-closed')
+        && this._joinAttempt < this._joinAttempts() && this.now() < totalEnd) {
       this._joinToken++;
-      this._teardownNet(); // close the failed attempt completely before the next
+      this._teardownNet();
       this._startJoinAttempt();
-      return;
-    }
-    this._failJoin(err);
+    } else this._failJoin(err);
   }
 
   _teardownNet() {
@@ -822,6 +919,10 @@ export class MpSession {
   _onWelcome(msg) {
     const now = this.now();
     this._welcomed = true;
+    this._resuming = false;
+    this._retryDelay = this.cfg.retryMs;
+    this.awaySince = null;
+    this.link.send({ t: 'joined' });
     this.link.refreshRoute?.();
     this._observeClock(this._helloAt, msg.th, now);
     this.selfNum = msg.num;
@@ -840,7 +941,10 @@ export class MpSession {
       const sp = this._player(this.selfNum);
       if (sp) this.profile.colour = sp.colour;
     }
-    this._emitLobby();
+    if (Array.isArray(msg.results)) {
+      this.phase = 'results';
+      this._emit('onResults', { results: msg.results, isHost: false });
+    } else this._emitLobby();
   }
 
   _applyLobby(state) {
@@ -917,7 +1021,15 @@ export class MpSession {
     this._hostSeen = now;
     if (this.link) this.link.lastSeen = now;
 
+    if (msg.t === 'closed') {
+      this._hostLost(msg.message || 'Host left the room.', msg.reason || 'host-left');
+      return;
+    }
     if (msg.t === 'reject') {
+      if (this._resuming) {
+        this._hostLost('Your reserved slot is no longer available.', 'removed');
+        return;
+      }
       this._failJoin({
         code: msg.reason || 'rejected',
         hostVersion: msg.hostVersion,
@@ -1002,9 +1114,6 @@ export class MpSession {
       case 'syncAck':
         this._observeClock(msg.t0, msg.th, now);
         break;
-      case 'closed':
-        this._hostLost(msg.message || 'Host left the room.', msg.reason || 'host-left');
-        break;
       case 'hit':
         if (this.phase === 'race' && this.race && msg.race === this.race.startAt
             && this.race.nums.includes(msg.num)) this._emit('onRemoteBump', msg);
@@ -1055,6 +1164,7 @@ export class MpSession {
   }
 
   _hostUpdate(now) {
+    this._room?.poll?.();
     if (this.pending.size) {
       for (const link of Array.from(this.pending)) {
         if (now - link.lastSeen > this.cfg.silentMs) {
@@ -1063,10 +1173,14 @@ export class MpSession {
         }
       }
     }
-    // Guests silent for 10 s are removed; the race continues without them.
-    for (let i = 0; i < this.players.length; i++) {
+    for (let i = this.players.length - 1; i > 0; i--) {
       const p = this.players[i];
-      if (!p.isHost && now - p.lastSeen > this.cfg.silentMs) this._removePlayer(p.num, 'silent');
+      if (p.away || now - p.lastSeen <= this.cfg.silentMs) continue;
+      if (!p.confirmed || (this._racing() && !p.waiting)) this._removePlayer(p.num, 'silent');
+      else {
+        p.away = true;
+        this._presenceChanged();
+      }
     }
     if (now - this._lastPing >= this.cfg.pingMs) {
       this._lastPing = now;
@@ -1089,7 +1203,11 @@ export class MpSession {
 
   _guestUpdate(now) {
     if (this.phase === 'joining') {
-      if (now >= this._joinDeadline) this._attemptFailed({ code: 'timeout' });
+      if (this._retryAt !== Infinity) {
+        if (!this._resuming && now >= this._joinStart + this.cfg.joinTimeoutMs * this._joinAttempts()) {
+          this._failJoin(this._serviceError);
+        } else if (now >= this._retryAt) this._startJoinAttempt();
+      } else if (now >= this._joinDeadline) this._attemptFailed({ code: 'timeout' });
       return;
     }
     if (!this._welcomed) return;
@@ -1098,9 +1216,9 @@ export class MpSession {
       this.link.sendFast({ t: 'ping', ts: now });
     }
     if (now - this._hostSeen > this.cfg.silentMs) {
-      this._hostLost('Host connection lost.', 'host-silent');
-      return;
-    }
+      if (this._racing()) return this._hostLost('Host connection lost.', 'host-silent');
+      this.awaySince ??= this._hostSeen;
+    } else this.awaySince = null;
     if (now >= this._nextSync) {
       this._sendSync(now);
       if (this._syncBurst > 0) {
@@ -1168,7 +1286,7 @@ export class MpSession {
         const link = this.players[i].link;
         if (link) { link.send(msg); links.push(link); }
       }
-      for (const link of this.pending) links.push(link);
+      for (const link of this.pending) { link.send(msg); links.push(link); }
       this.pending.clear();
       const room = this._room;
       this._room = null;
@@ -1195,7 +1313,8 @@ export class MpSession {
         if (net && net.closeAll) { try { net.closeAll(); } catch (err) { /* ignore */ } }
       }, 140);
     } else {
-      // Back while joining cancels immediately: no timers, no further retries.
+      // A cancelled handshake might already have reached the host.
+      this.link?.send({ t: 'leave' });
       this._teardownNet();
     }
   }

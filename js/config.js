@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.5.2';
+export const VERSION = '0.5.3';
 
 export const CONFIG = {
   physics: {
@@ -136,7 +136,9 @@ export const CONFIG = {
     },
     joinTimeoutMs: 20000,      // per-attempt join wait (3 attempts = 60 s total)
     joinAttempts: 3,           // automatic join attempts
-    silentMs: 10000,           // player silent for 10 s -> removed
+    silentMs: 10000,           // race timeout, otherwise just mark Away
+    retryMs: 1000,             // initial signalling / rejoin backoff
+    retryMaxMs: 12000,
     pingMs: 900,               // fast channel round-trip probes
     pingWeight: 0.2,
     clockSlewMs: 3,            // max in-race offset adjustment per sync

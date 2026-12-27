@@ -76,6 +76,8 @@ export class Hud {
     this.elLobby = $('lobby-overlay');
     this.elLobbyBanner = $('lobby-banner');
     this.elLobbyCode = $('lobby-code');
+    this.elShareCode = $('share-code');
+    this.roomStatus = [$('lobby-room-status'), $('results-room-status'), $('race-room-status')];
     this.elLobbyPlayers = $('lobby-players');
     this.elLobbySwatches = $('lobby-swatches');
     this.elLobbyColourName = $('lobby-colour-name');
@@ -191,6 +193,7 @@ export class Hud {
     tap(this.elLobbyReady, () => this.cb.onLobbyReady && this.cb.onLobbyReady());
     tap(this.elLobbyStart, () => this.cb.onLobbyStart && this.cb.onLobbyStart());
     tap(this.elLobbyLeave, () => this.cb.onLobbyLeave && this.cb.onLobbyLeave());
+    tap(this.elShareCode, () => this.cb.onShareCode());
     tap(this.elMpRematch, () => this.cb.onRematch && this.cb.onRematch());
     tap(document.getElementById('mp-results-leave-btn'), () => this.cb.onResultsLeave && this.cb.onResultsLeave());
     tap(this.elLeaveRace, () => this.cb.onLeaveRace && this.cb.onLeaveRace());
@@ -500,6 +503,33 @@ export class Hud {
     return String(n).padStart(2, '0');
   }
 
+  setRoomStatus(message) {
+    if (this._roomMessage === message) return;
+    this._roomMessage = message;
+    for (const el of this.roomStatus) {
+      el.textContent = message;
+      el.classList.toggle('hidden', !message);
+    }
+  }
+
+  _removeButton(player, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'room-action remove';
+    button.textContent = label;
+    button.setAttribute('aria-label', 'Remove ' + player.name);
+    button.addEventListener('click', () => this.cb.onRemoveAway(player.num));
+    return button;
+  }
+
+  setResultsPresence(players) {
+    const away = players.filter(p => p.away);
+    this.elMpRematch.disabled = away.length > 0;
+    this.elMpRematch.classList.toggle('off', away.length > 0);
+    this.elMpResultsSub.textContent = away.length ? 'Away ' : 'Rematch returns everyone to the lobby.';
+    for (const p of away) this.elMpResultsSub.appendChild(this._removeButton(p, 'Remove ' + p.name));
+  }
+
   // Renders the online lobby (host and guests share this view).
   showLobby(state) {
     if (!this.elLobby || !state) return;
@@ -514,6 +544,7 @@ export class Hud {
     const maxPlayers = state.maxPlayers || CONFIG.multiplayer.maxPlayers;
     const selfNum = state.selfNum;
     const isHost = !!state.isHost;
+    this.elShareCode.classList.toggle('hidden', !isHost);
     const players = state.players || [];
     let me = null;
     for (let i = 0; i < players.length; i++) if (players[i].num === selfNum) me = players[i];
@@ -537,7 +568,7 @@ export class Hud {
     let key = state.phase + '|' + waiting + '|' + maxPlayers + '|' + selfNum;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      key += '|' + p.num + ',' + p.name + ',' + p.colour + ',' + (p.ready ? 1 : 0) + ',' + p.ping + ',' + p.route + ',' + (p.waiting ? 1 : 0) + ',' + (p.isHost ? 1 : 0);
+      key += '|' + p.num + ',' + p.name + ',' + p.colour + ',' + (p.ready ? 1 : 0) + ',' + p.ping + ',' + p.route + ',' + (p.waiting ? 1 : 0) + ',' + (p.isHost ? 1 : 0) + ',' + p.away;
     }
     if (key !== this._lobbyKey) {
       this._lobbyKey = key;
@@ -558,7 +589,10 @@ export class Hud {
           nm.textContent = p.name + (p.num === selfNum ? ' (YOU)' : '');
           li.appendChild(nm);
           const tag = document.createElement('span');
-          if (p.waiting) {
+          if (p.away) {
+            tag.className = 'lobby-tag wait';
+            tag.textContent = 'Away';
+          } else if (p.waiting) {
             tag.className = 'lobby-tag wait';
             tag.textContent = 'NEXT RACE';
           } else if (p.ready) {
@@ -575,7 +609,8 @@ export class Hud {
           const ping = document.createElement('span');
           ping.className = 'lobby-ping';
           ping.textContent = p.num === selfNum ? '' : (p.ping > 0 ? p.ping + ' ms' : '—') + (p.route ? ' ' + p.route : '');
-          li.appendChild(ping);
+          if (p.away && isHost) li.appendChild(this._removeButton(p, 'Remove'));
+          else if (!p.away) li.appendChild(ping);
           list.appendChild(li);
         }
         for (let i = players.length; i < maxPlayers; i++) {
@@ -624,6 +659,9 @@ export class Hud {
       }
       if (players.length < 2) {
         hint = 'Waiting for at least 2 players — friends tap JOIN and enter code ' + (state.code || '');
+        warn = true;
+      } else if (players.some(p => p.away)) {
+        hint = 'Wait for away players to return or remove them.';
         warn = true;
       } else if (!state.canStart) {
         hint = 'Everyone needs to tap READY before the race can start';

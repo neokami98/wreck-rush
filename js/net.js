@@ -165,48 +165,96 @@ export class Net {
     return 'server';
   }
 
-  // Host a room. handlers: { onReady(id), onGuest(link), onError(err) }
+  // Signalling and player links have separate lifetimes. Re-register the
+  // same id without tearing down the peer's working data connections.
   host(code, handlers = {}) {
     this.closed = false;
     this.role = 'host';
-    const id = CONFIG.multiplayer.peerPrefix + code;
-    let peer;
-    try {
-      peer = this._makePeer(id);
-    } catch (err) {
-      const e = { code: err.code || 'nolib' };
-      if (handlers.onError) setTimeout(() => handlers.onError(e), 0);
-      return { close: () => {} };
-    }
-    this.peer = peer;
-    let opened = false;
-    peer.on('open', () => {
-      if (this.closed) return;
-      opened = true;
-      if (handlers.onReady) handlers.onReady(id);
-    });
-    peer.on('connection', (conn) => {
-      if (this.closed) {
-        try { conn.close(); } catch (err) { /* ignore */ }
+    const cfg = CONFIG.multiplayer;
+    const id = cfg.peerPrefix + code;
+    const now = handlers.now || (() => performance.now());
+    let registered = false, retryAt = Infinity, deadline = now() + cfg.joinTimeoutMs;
+    let delay = cfg.retryMs;
+
+    const schedule = () => {
+      if (this.closed || retryAt !== Infinity) return;
+      deadline = Infinity;
+      retryAt = now() + delay;
+      delay = Math.min(cfg.retryMaxMs, delay * 2);
+      handlers.onReconnecting?.();
+    };
+
+    const create = () => {
+      let peer;
+      try {
+        peer = this._makePeer(id);
+      } catch (err) {
+        if (registered) schedule();
+        else queueMicrotask(() => handlers.onError?.({ code: err.code || 'nolib', type: err.type }));
         return;
       }
-      const link = new Link(conn);
-      this.links.add(link);
-      link.onClose = () => {
-        this.links.delete(link);
-        if (handlers.onGuestClose) handlers.onGuestClose(link);
-      };
-      if (handlers.onGuest) handlers.onGuest(link);
-    });
-    peer.on('error', (err) => {
+      this.peer = peer;
+      const current = () => !this.closed && this.peer === peer;
+      peer.on('open', () => {
+        if (!current()) return;
+        registered = true;
+        delay = cfg.retryMs;
+        deadline = retryAt = Infinity;
+        handlers.onReady?.(id);
+      });
+      peer.on('connection', (conn) => {
+        if (!current()) { conn.close(); return; }
+        const link = new Link(conn);
+        this.links.add(link);
+        handlers.onGuest?.(link);
+        const closed = link.onClose;
+        link.onClose = () => {
+          this.links.delete(link);
+          closed?.();
+        };
+      });
+      peer.on('disconnected', () => { if (current()) schedule(); });
+      peer.on('close', () => {
+        if (!current()) return;
+        this.peer = null;
+        schedule();
+      });
+      peer.on('error', (err) => {
+        if (!current()) return;
+        const type = err?.type;
+        if (!registered && (type === 'unavailable-id' || type === 'browser-incompatible')) {
+          handlers.onError?.({ code: type === 'unavailable-id' ? 'id-taken' : this._friendly(err), type });
+        } else if (type !== 'peer-unavailable' && type !== 'webrtc') {
+          schedule();
+        }
+      });
+    };
+
+    const poll = (visible = false) => {
       if (this.closed) return;
-      const type = err && err.type;
-      if (!opened) {
-        const e = { code: type === 'unavailable-id' ? 'id-taken' : this._friendly(err), type };
-        if (handlers.onError) handlers.onError(e);
+      const peer = this.peer;
+      if (deadline <= now()) schedule();
+      if (retryAt === Infinity && (peer?.destroyed || (deadline === Infinity && peer?.disconnected))) schedule();
+      if (retryAt === Infinity || (!visible && now() < retryAt)) return;
+      if (!peer || peer.destroyed) {
+        retryAt = Infinity;
+        deadline = now() + cfg.joinTimeoutMs;
+        create();
+        return;
       }
-    });
-    return { close: () => this.closeAll() };
+      try {
+        // A socket error can precede PeerJS's disconnected event.
+        if (!peer.disconnected) peer.disconnect?.();
+        retryAt = Infinity;
+        deadline = now() + cfg.joinTimeoutMs;
+        peer.reconnect();
+      } catch {
+        retryAt = Infinity;
+        schedule();
+      }
+    };
+    create();
+    return { poll, close: () => this.closeAll() };
   }
 
   // Join a room. handlers: { onOpen(link), onError(err), onClose() }
@@ -218,29 +266,30 @@ export class Net {
     try {
       peer = this._makePeer(null);
     } catch (err) {
-      const e = { code: err.code || 'nolib' };
+      const e = { code: err.code === 'nolib' ? 'nolib' : 'server', type: err.type || err.name || 'network' };
       if (handlers.onError) setTimeout(() => handlers.onError(e), 0);
       return { close: () => {} };
     }
     this.peer = peer;
     let opened = false;
     let failed = false;
+    const current = () => !this.closed && this.peer === peer && !failed;
     const fail = (err) => {
-      if (failed || opened) return;
+      if (!current() || opened) return;
       failed = true;
       if (handlers.onError) handlers.onError(err);
     };
     peer.on('open', () => {
-      if (this.closed) return;
+      if (!current()) return;
       let conn;
       try {
         conn = peer.connect(target, { reliable: true, serialization: 'json' });
       } catch (err) {
-        fail({ code: 'not-found' });
+        fail({ code: 'server', type: err.type || err.name || 'network' });
         return;
       }
       if (!conn) {
-        fail({ code: 'not-found' });
+        fail({ code: 'server', type: 'disconnected' });
         return;
       }
       const link = new Link(conn);
@@ -250,23 +299,18 @@ export class Net {
         if (!opened) fail({ code: 'host-closed' });
         else if (!this.closed && handlers.onClose) handlers.onClose();
       };
+      conn.on('error', err => fail({ code: 'server', type: err.type || err.name || 'webrtc' }));
       conn.on('open', () => {
-        if (this.closed) return;
+        if (!current()) return;
         opened = true;
         if (handlers.onOpen) handlers.onOpen(link);
       });
     });
     peer.on('error', (err) => {
-      if (this.closed) return;
-      const type = err && err.type;
-      if (!opened) {
-        if (type === 'peer-unavailable') fail({ code: 'not-found', type });
-        else if (type === 'server-error' || type === 'socket-error' || type === 'network'
-          || type === 'socket-closed' || type === 'browser-incompatible') {
-          fail({ code: this._friendly(err), type });
-        }
-      }
+      const type = err?.type || 'network';
+      fail({ code: type === 'peer-unavailable' ? 'not-found' : this._friendly(err), type });
     });
+    peer.on('disconnected', () => fail({ code: 'server', type: 'disconnected' }));
     return { close: () => this.closeAll() };
   }
 

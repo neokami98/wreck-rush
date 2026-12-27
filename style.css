@@ -1295,6 +1295,27 @@ body.portrait-lock #rotate-overlay {
   text-align: left;
 }
 
+.room-action {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--cyan);
+  background: rgba(25, 244, 255, 0.1);
+  color: var(--cyan);
+  font-size: clamp(11px, 2.2vmin, 14px);
+  font-weight: 800;
+  white-space: nowrap;
+  align-self: center;
+}
+
+.room-action.remove {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(255, 210, 61, 0.09);
+  margin-inline: 4px;
+}
+
 .lobby-code-box {
   display: flex;
   flex-direction: column;

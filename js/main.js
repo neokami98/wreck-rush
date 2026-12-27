@@ -137,6 +137,8 @@ function boot() {
     onLobbyColour: (i) => lobbyColour(i),
     onLobbyStart: () => lobbyStart(),
     onLobbyLeave: () => leaveOnline(),
+    onShareCode: () => shareCode(),
+    onRemoveAway: (num) => activeSession?.removeAway(num),
     onRematch: () => rematchOnline(),
     onResultsLeave: () => leaveOnline(),
     onLeaveRace: () => leaveOnline(),
@@ -316,8 +318,13 @@ function boot() {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !wantWake) return;
-    requestWake();
+    if (document.hidden) return;
+    activeSession?.onVisible();
+    if (wantWake) requestWake();
+  });
+
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) activeSession?.leave();
   });
 
   // ---- fullscreen (offered where supported)
@@ -475,7 +482,7 @@ function boot() {
       const total = Math.round((CONFIG.multiplayer.joinTimeoutMs * CONFIG.multiplayer.joinAttempts) / 1000);
       return 'No connection after ' + total + ' s. Your network may be blocking a direct connection. Try mobile data.';
     }
-    if (code === 'server') return 'Could not reach the online service. Check your connection and try again.';
+    if (code === 'server') return 'Could not reach the online service (' + (err.type || code) + '). Try mobile data.';
     if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
     if (code === 'host-closed') return 'Host closed the room.';
     return 'Could not connect (' + (code || 'error') + '). Try again.';
@@ -493,6 +500,8 @@ function boot() {
     if (activeSession === s) activeSession = null;
     s.onError = s.onClosed = s.onLobby = s.onStart = s.onStandings = s.onFinisher = null;
     s.onRemovePlayer = s.onResults = s.onHostReady = s.onRemoteBump = null;
+    s.onResultsPresence = null;
+    hud.setRoomStatus('');
     try { s.leave(); } catch (err) { /* ignore */ }
   }
 
@@ -524,6 +533,38 @@ function boot() {
     if (!s && state !== 'mp') return;
     cleanupSession(s);
     endOnlineToMenu('');
+  }
+
+  async function shareCode() {
+    const s = activeSession;
+    if (!s || s.role !== 'host' || s.phase !== 'lobby') return;
+    const text = 'Join my Wreck Rush race! Code: ' + s.code;
+    const url = 'https://neokami98.github.io/wreck-rush/';
+    if (navigator.share) {
+      try {
+        await navigator.share({ text, url });
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+      }
+    }
+    const message = text + ' ' + url;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(message);
+      copied = true;
+    } catch {
+      const field = document.createElement('textarea');
+      field.value = message;
+      field.readOnly = true;
+      document.body.appendChild(field);
+      field.select();
+      try { copied = document.execCommand('copy'); } catch { /* denied */ }
+      field.remove();
+    }
+    if (s !== activeSession) return;
+    hud.elShareCode.textContent = copied ? 'Copied' : 'Copy failed';
+    setTimeout(() => { hud.elShareCode.textContent = 'Share code'; }, 1800);
   }
 
   function enterLobbyView(s, lst) {
@@ -574,7 +615,7 @@ function boot() {
       const reason = info && info.reason;
       let msg = 'Host left the room — returned to the menu.';
       if (reason === 'host-silent') msg = 'Host stopped responding — returned to the menu.';
-      else if (reason === 'removed') msg = 'Removed from the race — connection lost.';
+      else if (reason === 'removed') msg = info.message || 'Removed from the room.';
       endOnlineToMenu(msg);
     };
 
@@ -650,6 +691,10 @@ function boot() {
       }
     };
 
+    s.onResultsPresence = players => {
+      if (s === activeSession && mp?.phase === 'results') hud.setResultsPresence(players);
+    };
+
     s.onResults = (info) => {
       if (s !== activeSession || !mp) return;
       mp.phase = 'results';
@@ -692,7 +737,7 @@ function boot() {
     if (!s || s.role !== 'guest' || !s.joinProgress) return;
     const p = s.joinProgress();
     if (!p) return;
-    const text = 'Connecting... ' + p.elapsed + ' s · attempt ' + p.attempt + '/' + p.attempts;
+    const text = 'Connecting... ' + p.elapsed + ' s · attempt ' + p.attempt + (p.attempts ? '/' + p.attempts : '');
     if (text === joinProgressKey) return;
     joinProgressKey = text;
     hud.setJoinStatus(text, 'info');
@@ -836,6 +881,13 @@ function boot() {
     if (!s) return;
     s.update();
     if (state !== 'mp' || !mp || s !== activeSession) return;
+    const away = s.awaySince == null ? -1 : Math.floor((nowMs - s.awaySince) / 1000);
+    if (mp.away !== away || mp.reconnecting !== s.reconnecting) {
+      mp.away = away;
+      mp.reconnecting = s.reconnecting;
+      hud.setRoomStatus(s.reconnecting ? 'Reconnecting room...' : away < 0 ? ''
+        : 'Host is away - ' + Math.floor(away / 60) + ':' + String(away % 60).padStart(2, '0'));
+    }
 
     if (mp.phase === 'countdown') {
       const left = mp.atLocal - nowMs;

@@ -1,5 +1,7 @@
 // node tests/join-retry.mjs — guest join retries (3 x 20 s), clean teardown and cancel.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { Net } from '../js/net.js';
 import { MpSession } from '../js/modes/mp.js';
 
 class FakeLink {
@@ -186,8 +188,8 @@ const connect = (hostSetup) => (rec) => {
   assert.equal(guest.joinProgress(), null);
 }
 
-// 3. Fatal errors (full, version, service, missing library) are not retried.
-for (const code of ['full', 'version', 'server', 'nolib']) {
+// 3. Fatal errors (full, version, missing library) are not retried.
+for (const code of ['full', 'version', 'nolib']) {
   const clock = makeClock();
   const net = new AttemptNet((rec) => rec.handlers.onError({ code }));
   const guest = new MpSession({ role: 'guest', net, now: clock.now, track: null });
@@ -320,3 +322,204 @@ for (const code of ['full', 'version', 'server', 'nolib']) {
 }
 
 console.log('Join retry/cancel: 60 s budget (3 x 20 s), clean teardown, immediate cancel, not-found fails fast — ok');
+
+// A service failure uses the full wall-clock budget, including backoff.
+{
+  const clock = makeClock();
+  const net = new AttemptNet(rec => rec.handlers.onError({ code: 'server', type: 'socket-error' }));
+  const g = new MpSession({ net, now: clock.now });
+  let failure;
+  g.onError = err => { failure = err; };
+  g.join('ABCD');
+  advanceTo(g, clock, 59999);
+  assert(!failure && net.attempts.length > 3 && net.attempts.length < 15);
+  advanceTo(g, clock, 60000);
+  assert.deepEqual(failure, { code: 'server', type: 'socket-error' });
+  assert.deepEqual(net.violations, []);
+}
+
+function player(setup, clock, name = 'Sam', start = 1) {
+  const net = new AttemptNet(rec => {
+    if (rec.n < start) rec.handlers.onError({ code: 'server', type: 'network' });
+    else connect(setup)(rec);
+  });
+  const g = new MpSession({ net, now: clock.now });
+  g.join('ABCD', { name, colour: 2 });
+  return g;
+}
+
+// If the first welcome never arrives, don't reserve a ghost on retry.
+{
+  const clock = makeClock(), setup = makeHost(clock);
+  const net = new AttemptNet(rec => {
+    if (rec.n > 1) return connect(setup)(rec);
+    const [a, b] = pair();
+    a.send = () => false;
+    setup.handlers().onGuest(a);
+    rec.link = b;
+    rec.handlers.onOpen(b);
+  });
+  const g = new MpSession({ net, now: clock.now });
+  g.join('ABCD');
+  advanceTo(g, clock, 20000);
+  assert.equal(g.phase, 'lobby');
+  assert.equal(setup.host.players.length, 2);
+  assert.deepEqual(net.violations, []);
+}
+
+// No lobby deadline in either direction. Link loss reserves the slot even
+// while someone else joins with exactly the same name and preferred colour.
+{
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock, 'Sam', 2);
+  advanceTo(g, clock, 1000);
+  g.guestPick({ ready: true });
+  assert(h._canStart());
+  const link = g.link, old = link.remote;
+  const send = link.send, fast = link.sendFast;
+  link.send = link.sendFast = old.send = old.sendFast = () => false;
+  clock.t += 3600000;
+  h.update(); g.update();
+  assert(!g.closed && g.awaySince != null && h.info(1).away && !h.hostStart());
+  link.send = old.send = send;
+  link.sendFast = old.sendFast = fast;
+  clock.t += 1000;
+  h.update(); g.update();
+  assert(!h.info(1).away && g.awaySince == null);
+  link.close();
+  assert(h.info(1).away && !h.hostStart());
+  const other = player(setup, clock);
+  assert.equal(other.selfNum, 2);
+  assert.notEqual(h.info(2).colour, 2);
+  assert(!other.players.some(p => p.token));
+  g.net.behavior = rec => {
+    if (rec.n < 11) rec.handlers.onError({ code: 'not-found' });
+    else connect(setup)(rec);
+  };
+  advanceTo(g, clock, clock.t + 90000);
+  assert.equal(g.phase, 'lobby');
+  assert.equal(g.selfNum, 1);
+  assert.equal(h.info(1).colour, 2);
+  assert.equal(h.info(1).name, 'Sam');
+  assert.equal(h.players.length, 3);
+  assert(g.net.attempts.every(a => a.code === 'ABCD'));
+  assert.deepEqual(g.net.violations, []);
+  old.onClose();
+  old.onMessage({ t: 'leave' });
+  assert(!h.info(1).away);
+  g.link.close();
+  h.removeAway(1);
+  assert(!h.info(1));
+  advanceTo(g, clock, clock.t + 10000);
+  assert(g.closed && !h.info(1));
+  other.leave();
+  assert.equal(h.players.length, 1);
+  const back = player(setup, clock);
+  back.link.close();
+  back.leave();
+  advanceTo(back, clock, clock.t + 60000);
+  assert.equal(back.net.attempts.length, 1);
+}
+
+// Waiting guests survive an active race. Results retain returning racers
+// on the results screen, and Rematch waits for every reserved slot.
+{
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock);
+  g.guestPick({ ready: true });
+  assert(h.hostStart());
+  clock.t = 4000;
+  h.update(); g.update();
+  const waiting = player(setup, clock, 'Next');
+  assert(waiting.waiting);
+  waiting.link.close();
+  clock.t += 20000;
+  g.update(); h.update();
+  assert(h.info(2).away);
+  h._finishRace();
+  assert.equal(g.phase, 'results');
+  assert(!h.hostRematch());
+  waiting.update();
+  assert(waiting.waiting && !h.info(2).away);
+  g.link.sendFast = waiting.link.sendFast = () => false;
+  clock.t += 120000;
+  h.update();
+  assert(h.info(1).away && !h.hostRematch());
+  g.link.close();
+  advanceTo(g, clock, clock.t + 1500);
+  assert.equal(g.phase, 'results');
+  assert.equal(g.selfNum, 1);
+  assert(!h.hostRematch());
+  h.removeAway(2);
+  assert(waiting.closed && h.hostRematch());
+  assert.equal(g.phase, 'lobby');
+  h.leave();
+  assert(g.closed && g.phase === 'left');
+}
+
+// A silent racer or host still times out during countdown/racing.
+for (const phase of ['countdown', 'race']) {
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host;
+  const g = player(setup, clock);
+  g.guestPick({ ready: true });
+  assert(h.hostStart());
+  if (phase === 'race') { clock.t = 4000; h.update(); g.update(); }
+  assert.equal(h.phase, phase);
+  g.link.send = g.link.sendFast = g.link.remote.send = g.link.remote.sendFast = () => false;
+  clock.t += 10001;
+  h.update(); g.update();
+  assert(!h.info(1) && !h.closed && g.closed);
+}
+
+// Drive the real signalling wrapper with fake PeerJS and a manual clock.
+{
+  const clock = makeClock(), peers = [];
+  class Peer extends EventEmitter {
+    constructor(id) { super(); this.id = id; peers.push(this); this.calls = 0; }
+    disconnect() { this.disconnected = true; this.emit('disconnected'); }
+    reconnect() { this.disconnected = false; this.calls++; }
+    destroy() { this.destroyed = true; this.emit('close'); }
+  }
+  const net = new Net({ peerClass: Peer });
+  const h = new MpSession({ net, now: clock.now });
+  h.onError = err => assert.fail(err.code);
+  h.host('ABCD');
+  const first = peers[0];
+  first.emit('open');
+  const g = player({ handlers: () => ({ onGuest: link => h._onGuestLink(link) }) }, clock);
+  first.disconnect();
+  h.update();
+  assert(h.reconnecting && !first.calls && g.link && !g.link.closed);
+  h.onVisible(); h.onVisible();
+  assert.equal(first.calls, 1);
+  first.emit('open');
+  assert(!h.reconnecting);
+  // A stalled registration must also retry, without parallel attempts.
+  first.disconnect();
+  h.onVisible();
+  clock.t += 20001;
+  h.update();
+  h.onVisible();
+  assert.equal(first.calls, 3);
+  first.emit('open');
+  g.update();
+  g.guestPick({ ready: true });
+  assert(h.hostStart());
+  clock.t += 4000; h.update(); g.update();
+  first.emit('error', { type: 'network' });
+  first.disconnect();
+  clock.t += 1000; h.update();
+  assert.equal(first.calls, 4);
+  first.destroy();
+  clock.t += 2000; h.update();
+  peers[1].emit('error', { type: 'unavailable-id' });
+  peers[1].destroy();
+  clock.t += 4000; h.update();
+  assert(h.reconnecting && peers.length === 3);
+  peers[2].emit('open');
+  assert(peers.every(p => p.id === 'wreckrush-neon-ABCD'));
+  assert(!h.reconnecting && h.phase === 'race' && g.phase === 'race');
+  h.leave();
+  assert(g.closed);
+}
+console.log('Service recovery, away slots, Remove, results, goodbyes and race timeout — ok');
