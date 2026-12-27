@@ -1,4 +1,5 @@
 // Wreck Rush — keyboard and multi-touch input.
+import { CONFIG } from './config.js';
 
 const LEFT_KEYS = ['ArrowLeft', 'KeyA'];
 const RIGHT_KEYS = ['ArrowRight', 'KeyD'];
@@ -32,7 +33,10 @@ function isTextField(target) {
 }
 
 export class Input {
-  constructor({ steerZone, brakeButton, steerButtons }) {
+  constructor({ steerZone, brakeButton, steerButtons, onFire, onSelect }) {
+    this.onFire = onFire;
+    this.onSelect = onSelect;
+    this.firePointer = null;
     this.steerZone = steerZone;
     this.brakeButton = brakeButton;
     this.steerButtons = steerButtons; // { left, right }
@@ -45,9 +49,6 @@ export class Input {
     this.state = {
       steer: 0,      // -1 left .. +1 right
       brake: false,  // drift / brake held
-      fire: false,   // reserved for batch 3
-      fireBack: false,
-      switchSlot: false,
     };
 
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -83,6 +84,32 @@ export class Input {
     bb.addEventListener('pointercancel', this._onBrakeUp);
     bb.addEventListener('lostpointercapture', this._onBrakeUp);
 
+    document.querySelectorAll('#slots button').forEach((button, i) => {
+      button.addEventListener('click', () => this.onSelect(i));
+    });
+    const fire = document.getElementById('fire-button');
+    fire.addEventListener('pointerdown', e => {
+      if (this.firePointer != null || e.button !== 0) return;
+      e.preventDefault();
+      this.firePointer = e.pointerId;
+      this.fireY = e.clientY;
+      fire.setPointerCapture(e.pointerId);
+    });
+    const release = e => {
+      if (this.firePointer !== e.pointerId) return;
+      const back = e.clientY - this.fireY >= CONFIG.combat.swipePx;
+      if (!back && e.type !== 'pointerup') return;
+      this.firePointer = null;
+      this.onFire(back);
+    };
+    const cancel = e => {
+      if (this.firePointer === e.pointerId) this.firePointer = null;
+    };
+    fire.addEventListener('pointermove', release);
+    fire.addEventListener('pointerup', release);
+    fire.addEventListener('pointercancel', cancel);
+    fire.addEventListener('lostpointercapture', cancel);
+
     // Block page scroll, zoom, pull-to-refresh, long-press menus and gestures.
     // (touchstart is left alone so menu buttons still receive their click;
     // touchmove on a settings slider is left to the slider itself.)
@@ -108,6 +135,8 @@ export class Input {
     e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
+    if (e.code === 'Tab') this.onSelect(-1);
+    if (e.code === 'KeyE' || e.code === 'KeyQ') this.onFire(e.code === 'KeyQ');
     this.update();
   }
 
@@ -125,10 +154,7 @@ export class Input {
   }
 
   _onBlur() {
-    this.keys.clear();
-    this.steerPointers.clear();
-    this.brakePointers.clear();
-    this.update();
+    this.clear();
   }
 
   // Steering pad: the whole zone steers by thumb position; sliding across
@@ -194,9 +220,6 @@ export class Input {
     const s = this.state;
     s.steer = clamp((right ? 1 : 0) - (left ? 1 : 0) + touchSteer, -1, 1);
     s.brake = this.brakePointers.size > 0 || this._hasAny(BRAKE_KEYS);
-    s.fire = this.keys.has('KeyE');
-    s.fireBack = this.keys.has('KeyQ');
-    s.switchSlot = this.keys.has('Tab');
 
     if (this.steerButtons) {
       if (this.steerButtons.left) this.steerButtons.left.classList.toggle('active', left || touchSteer < 0);
@@ -206,6 +229,7 @@ export class Input {
   }
 
   clear() {
+    this.firePointer = null;
     this.keys.clear();
     this.steerPointers.clear();
     this.brakePointers.clear();

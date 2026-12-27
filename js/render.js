@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { CombatView } from './combat-view.js';
 
 const TAU = Math.PI * 2;
 const C = CONFIG.colors;
@@ -1878,6 +1879,14 @@ export class Renderer {
     if (!session) this.clearRacePlayers();
   }
 
+  setCombat(game) {
+    if (game && !this.combatView) this.combatView = new CombatView(this, game);
+    if (!this.combatView) return;
+    this.combatView.game = game;
+    this.combatView.group.visible = !!game;
+    this.combatView.refresh = true;
+  }
+
   _placeRemoteCar(rig, st, dt, now) {
     const car = rig.car;
     const root = car.root;
@@ -2582,6 +2591,7 @@ export class Renderer {
 
     this._fx(dt, pose);
     this._updateRemotes(dt);
+    this.combatView?.update();
     this._updateSpeedStreaks(dt, pose);
     this.gl.render(this.scene, this.camera);
   }

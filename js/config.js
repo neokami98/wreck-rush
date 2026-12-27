@@ -123,7 +123,7 @@ export const CONFIG = {
     poolSize: 96, reportGrace: 1.5,
     missile: { damage: 35, speed: 75, radius: 1.85, lifetime: 70, seekRange: 38, lateralSpeed: 30 },
     mine: { damage: 40, lifetime: 30, radius: 1.85, drop: 3.5, throw: 28, flight: 0.46, height: 4 },
-    interceptRadius: 1.45, drawDistance: 180, effectGain: 0.16,
+    interceptRadius: 1.45, drawDistance: 180, effectGain: 0.16, soundRange: 55,
     targets: [
       { start: 65, speed: 19, lane: 0 },
       { start: 124, speed: 22, lane: -3 },

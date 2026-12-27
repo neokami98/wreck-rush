@@ -299,6 +299,28 @@ export class AudioEngine {
     this._noise(t, 0.14, A.bumpGain * k, { dest, type: 'bandpass', freq: 1400, freqEnd: 500, q: 0.9 });
   }
 
+  onCombat(kind) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, dest = this.sfxBus, g = CONFIG.combat.effectGain;
+    if (kind === 'missile') {
+      this._noise(t, 0.43, g, { dest, type: 'bandpass', freq: 600, freqEnd: 4200 });
+      this._tone('triangle', 160, 920, t, 0.29, g, { dest });
+    } else if (kind === 'mine') {
+      this._tone('square', 210, 55, t, 0.18, g * 0.6, { dest, filter: 800 });
+      this._tone('sine', 850, 740, t + 0.12, 0.1, g, { dest });
+    } else if (kind === 'warning') {
+      for (let i = 0; i < 2; i++) this._tone('square', 930, 640, t + i * 0.14, 0.1, g * 0.6, { dest, filter: 1600 });
+    } else if (kind === 'impact') {
+      this._tone('triangle', 140, 36, t, 0.35, g * 2, { dest });
+      this._noise(t, 0.32, g * 2, { dest, type: 'lowpass', freq: 2600, freqEnd: 160 });
+    } else if (kind === 'pickup') {
+      this._tone('sine', 580, 1450, t, 0.13, g, { dest });
+    } else {
+      this._tone('sine', 240, 1080, t, 0.4, g, { dest });
+      this._tone('triangle', 720, 1440, t + 0.03, 0.34, g * 0.6, { dest });
+    }
+  }
+
   onWreck() {
     const ctx = this.ctx;
     if (!ctx) return;

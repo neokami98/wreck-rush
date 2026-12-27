@@ -6,6 +6,7 @@ export class RaceMode {
     this.track = track;
     // All-time best lap for this track version (persisted by the caller).
     this.bestLap = opts.bestLap != null ? opts.bestLap : null;
+    this.records = true;
     this.lapTimes = [];
     this.events = [];
     this.reset();
@@ -78,7 +79,7 @@ export class RaceMode {
     const t = this.raceTime - this.lapStart;
     this.lapTimes.push(t);
     this.lastLap = t;
-    const newOverall = this.bestLap == null || t < this.bestLap;
+    const newOverall = this.records && (this.bestLap == null || t < this.bestLap);
     const newRaceBest = this.raceBest == null || t < this.raceBest;
     if (newRaceBest) this.raceBest = t;
     if (newOverall) {

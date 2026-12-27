@@ -1,6 +1,7 @@
 // Wreck Rush — DOM HUD, minimap, overlays.
 
 import { CONFIG } from './config.js';
+import { ITEMS } from './powerups.js';
 
 export function formatTime(seconds) {
   if (seconds == null || !isFinite(seconds) || seconds < 0) return '--:--.--';
@@ -32,6 +33,10 @@ export class Hud {
     this.elSpeedFill = $('speed-fill');
     this.elBoost = $('boost-tag');
     this.elToast = $('toast');
+    this.elCombat = $('combat-controls');
+    this.elFire = $('fire-button');
+    this.elThreat = $('threat');
+    this.slotButtons = document.querySelectorAll('#slots button');
     this.elVersion = $('hud-version');
     this.elMenuVersion = $('menu-version');
     this.elMenuBest = $('menu-best');
@@ -893,7 +898,42 @@ export class Hud {
   }
 
   // Called every rendered frame with the reused `info` object.
+  setCombat(game) {
+    this.combat = game;
+    this.combatRevision = -1;
+    this.threat = null;
+    this.shieldLeft = 0;
+    this.elThreat.classList.add('hidden');
+    this.elCombat.classList.toggle('hidden', !game);
+  }
+
+  _combatHud(game) {
+    const p = game.local;
+    if (game.revision !== this.combatRevision) {
+      this.combatRevision = game.revision;
+      for (let i = 0; i < p.slots.length; i++) {
+        const button = this.slotButtons[i], item = ITEMS[p.slots[i]];
+        button.querySelector('path').setAttribute('d', item?.path || '');
+        button.style.setProperty('--item', item?.colour || '');
+        button.setAttribute('aria-label', p.slots[i] || 'Empty slot');
+        button.classList.toggle('chosen', p.selected === i && !!item);
+      }
+      this.elFire.style.setProperty('--item', ITEMS[p.slots[p.selected]]?.colour || '');
+    }
+    const kind = game.warning?.kind || null;
+    const shield = Math.max(0, Math.ceil(p.shield - game.now));
+    if (this.threat === kind && this.front === game.ahead && this.shieldLeft === shield) return;
+    this.threat = kind;
+    this.front = game.ahead;
+    this.shieldLeft = shield;
+    this.elThreat.classList.toggle('hidden', !kind && !shield);
+    this.elThreat.style.setProperty('--item', ITEMS[kind || 'shield'].colour);
+    this.elThreat.textContent = kind ? (game.ahead ? '▲ ' : '▼ ') + kind.toUpperCase()
+      + (game.ahead ? ' AHEAD' : ' BEHIND') : 'SHIELD ' + shield + 's';
+  }
+
   update(info) {
+    if (this.combat) this._combatHud(this.combat);
     // Lap label.
     const lapText = `LAP ${info.lap}/${info.laps}`;
     if (lapText !== this._lap) {

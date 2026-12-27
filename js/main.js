@@ -4,6 +4,7 @@ import { CONFIG, VERSION } from './config.js';
 import MAP from './maps/neon-loop.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
+import { Combat } from './powerups.js';
 import { RaceMode } from './modes/race.js';
 import { MpSession, consumeRoomCode, generateCode, sanitizeCode, sanitizeName, sanitizeColour } from './modes/mp.js';
 import { ContactResolver } from './modes/mp-rules.js';
@@ -90,6 +91,13 @@ function readVolume(key, legacyKey, fallback) {
 function boot() {
   const track = new Track(MAP.track);
   const car = new Car();
+  const testMode = new URLSearchParams(location.search).get('testmode') === '1';
+  const combat = new Combat(track);
+
+  function canUseItems() {
+    return combat.active && !paused && !settingsOpen && !race.finished && !car.wrecked
+      && (state === 'race' || (state === 'mp' && mp.phase === 'race'));
+  }
 
   // Reused per-frame pose (interpolated for rendering).
   const pose = {
@@ -101,6 +109,8 @@ function boot() {
   const steerZone = document.getElementById('steer-zone');
   const brakeButton = document.getElementById('brake-button');
   const input = new Input({
+    onFire: back => { if (canUseItems()) combat.fire(back); },
+    onSelect: i => { if (canUseItems()) combat.select(i); },
     steerZone,
     brakeButton,
     steerButtons: {
@@ -204,6 +214,19 @@ function boot() {
     sound: readVolume(CONFIG.storage.sfxVolKey, CONFIG.storage.legacySoundKey, 1),
   });
   hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
+
+  combat.cue = (kind, x, z, num) => {
+    const local = num === combat.self;
+    if (local || Math.hypot(car.x - x, car.z - z) < CONFIG.combat.soundRange) audio.onCombat(kind);
+    if (kind === 'warning' && !document.hidden) navigator.vibrate?.(CONFIG.combat.vibrationMs);
+    if (kind === 'impact' || kind === 'block') renderer.combatView.impact(x, z, kind === 'block', local);
+  };
+
+  function setCombat(enabled, session = null) {
+    combat.reset(enabled ? car : null, session);
+    hud.setCombat(enabled ? combat : null);
+    renderer.setCombat(enabled ? combat : null);
+  }
 
   function setMusicVolume(v) {
     audio.setMusicVolume(v);
@@ -388,7 +411,10 @@ function boot() {
 
   // ---- state changes
   function resetRace() {
+    if (combat.test) renderer.setMpSession(null);
+    setCombat(false);
     car.reset(track);
+    pose.wrecked = pose.protected = false;
     car.interpolate(0, pose);
     race.reset();
     accumulator = 0;
@@ -403,6 +429,15 @@ function boot() {
     resetRace();
     audio.unlock();
     hud.showRace();
+    race.records = !testMode;
+    if (testMode) {
+      setCombat(true);
+      renderer.setRacePlayers(combat.players.map(p => ({
+        num: p.num, name: 'Target ' + p.num, colour: (colour + p.num) % CONFIG.carColors.length,
+      })), 0);
+      renderer.setMpSession(combat);
+      hud.elHealthRow.classList.remove('hidden');
+    }
     renderer.enterRace(pose);
     state = 'race';
     syncCameraBody();
@@ -501,6 +536,7 @@ function boot() {
     s.onError = s.onClosed = s.onLobby = s.onStart = s.onStandings = s.onFinisher = null;
     s.onRemovePlayer = s.onResults = s.onHostReady = s.onRemoteBump = null;
     s.onResultsPresence = null;
+    s.onCombat = null;
     hud.setRoomStatus('');
     try { s.leave(); } catch (err) { /* ignore */ }
   }
@@ -663,8 +699,13 @@ function boot() {
       else hud.setPos(0, 0);
     };
 
+    s.onCombat = (msg, from) => {
+      if (s === activeSession && combat.session === s) combat.receive(msg, from);
+    };
+
     s.onFinisher = (f) => {
       if (s !== activeSession || !mp) return;
+      if (combat.active) combat.players[f.num].finished = true;
       if (f.num === mp.selfNum) {
         hud.toast(f.place === 1 ? 'YOU WIN!' : 'FINISHED ' + hud._ordinal(f.place).toUpperCase(), true);
       } else {
@@ -674,6 +715,7 @@ function boot() {
 
     s.onRemovePlayer = (info) => {
       if (s !== activeSession || !mp || !info || info.num === mp.selfNum) return;
+      if (combat.active) combat.remove(info.num);
       if (mp.phase === 'race') {
         const what = info.reason === 'silent' ? ' LOST CONNECTION' : ' LEFT';
         hud.toast(String(info.name || 'RACER').toUpperCase() + what, false);
@@ -681,7 +723,7 @@ function boot() {
     };
 
     s.onRemoteBump = (info) => {
-      if (s !== activeSession || !mp || mp.phase !== 'race' || !info) return;
+      if (s !== activeSession || !mp || mp.phase !== 'race' || !info || race.finished) return;
       resolver.raceTime = race.raceTime;
       if (resolver.confirm(car, info)) {
         info.x = car.x - info.nx;
@@ -698,6 +740,7 @@ function boot() {
     s.onResults = (info) => {
       if (s !== activeSession || !mp) return;
       mp.phase = 'results';
+      setCombat(false);
       mp.results = info.results;
       paused = false;
       settingsOpen = false;
@@ -818,6 +861,8 @@ function boot() {
     car.placeOnGrid(track, slot);
     car.interpolate(0, pose);
     race.reset();
+    race.records = true;
+    setCombat(true, s);
     resolver.reset(s.selfNum);
     mp = {
       phase: 'countdown', selfNum: s.selfNum, players, selfName: me?.name, statsAt: 0,
@@ -979,8 +1024,9 @@ function boot() {
         const o = remScratch[num];
         if (!o) continue;
         if (s.sampleRemote(num, nowMs, o, true)) {
+          combat.observe(num, o, o.lapsDone, o.started);
           o.num = num;
-          remotesBuf.push(o);
+          if (!race.finished && !combat.players[num].finished) remotesBuf.push(o);
         }
       }
       if (remotesBuf.length) {
@@ -1006,6 +1052,10 @@ function boot() {
     }
 
     race.step(h, prevS, car.s);
+    combat.local.finished = race.finished;
+    combat.observe(s.selfNum, car, race.lapTimes.length, race.started);
+    const elapsed = (s.frameTime + s.clockOffset - s.race.startAt) / 1000 - accumulator;
+    combat.step(h, Math.max(combat.now, elapsed));
     for (let i = 0; i < race.events.length; i++) {
       const ev = race.events[i];
       if (ev.type === 'started') {
@@ -1128,7 +1178,8 @@ function boot() {
       stepInput.brake = input.state.brake;
       stepInput.coast = false;
     }
-    car.step(h, stepInput, track, events);
+    if (!car.wrecked) car.step(h, stepInput, track, events);
+    if (combat.test) car.updateHealth(h, track);
 
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
@@ -1143,6 +1194,11 @@ function boot() {
     }
 
     race.step(h, car.prevS, car.s);
+    if (combat.test) {
+      combat.local.finished = race.finished;
+      combat.observe(0, car, race.lapTimes.length, race.started);
+      combat.step(h, race.raceTime);
+    }
 
     for (let i = 0; i < race.events.length; i++) {
       const ev = race.events[i];
@@ -1160,7 +1216,7 @@ function boot() {
         writeNumber(bestLapKey, ev.value);
       } else if (ev.type === 'finishPanel') {
         releaseWake();
-        hud.showFinish(race.totalTime, race.raceBest, race.lapTimes, race.bestLap);
+        hud.showFinish(race.totalTime, race.raceBest, race.lapTimes, race.records ? race.bestLap : null);
       }
     }
   }
@@ -1219,11 +1275,19 @@ function boot() {
       const alpha = accumulator / stepH;
       car.interpolate(alpha, pose);
 
-      hudInfo.mp = false;
+      hudInfo.mp = combat.test;
+      if (combat.test) {
+        pose.health = hudInfo.health = car.health;
+        hudInfo.maxHealth = car.maxHealth;
+        pose.wrecked = hudInfo.wrecked = car.wrecked;
+        pose.respawnTimer = hudInfo.respawnTimer = car.respawnTimer;
+        pose.protected = hudInfo.protected = car.protectTimer > 0;
+        pose.protectTimer = hudInfo.protectTimer = car.protectTimer;
+      }
       hudInfo.lap = race.lap;
       hudInfo.laps = track.lapCount;
       hudInfo.time = race.time;
-      hudInfo.bestLap = race.bestLap;
+      hudInfo.bestLap = race.records ? race.bestLap : null;
       hudInfo.lastLap = race.lastLap;
       hudInfo.speedKmh = pose.speedKmh;
       hudInfo.boosting = pose.boosting;
