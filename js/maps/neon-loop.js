@@ -33,6 +33,25 @@ const NEON_LOOP = {
     gridBack: 9,
     laps: 3,
     checkpoints: 28,
+    // Metres along the route, then the left, centre and right icons.
+    // A shortcut row uses distance from its own entrance.
+    pickups: [
+      [45, 'shield', 'missile', 'mine'],
+      [183, 'missile', 'mine', 'shield'],
+      [340, 'mine', 'shield', 'missile'],
+      [520, 'shield', 'missile', 'mine'],
+      [705, 'mine', 'shield', 'missile'],
+      [880, 'missile', 'mine', 'shield'],
+      [1050, 'shield', 'missile', 'mine'],
+      [1240, 'mine', 'shield', 'missile'],
+      [1410, 'missile', 'mine', 'shield'],
+      [1610, 'shield', 'missile', 'mine'],
+      [1800, 'missile', 'mine', 'shield'],
+      [170, 'mine', 'shield', 'missile', 'shortcut'],
+      [2010, 'mine', 'shield', 'missile'],
+    ],
+    pickupSpacing: 4.7,
+    shortcutPickupSpacing: 3.55,
     // One shortcut: branches off the bottom sweep (s ~1523), runs straight up
     // the inside of the west sweeper and rejoins it (s ~1967). Its entry and
     // exit arcs are ~44 m radius, so it is flat-out in top speed without

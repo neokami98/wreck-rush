@@ -377,6 +377,10 @@ export class MpSession {
       case 'leave':
         this._removePlayer(p.num, 'left', 'left');
         break;
+      case 'combat':
+        if (this.phase === 'race' && this.race && msg.race === this.race.startAt
+            && this.race.nums.includes(p.num)) this._emit('onCombat', msg.data, p.num);
+        break;
       case 'bump':
         this._acceptBump(p.num, msg);
         break;
@@ -515,6 +519,15 @@ export class MpSession {
       this._relayState(arr, 0);
     } else if (this.link) {
       this.link.sendFast(arr);
+    }
+  }
+
+  sendCombat(data, except = -1) {
+    if (this.closed || this.phase !== 'race' || !this.race) return;
+    const msg = { t: 'combat', race: this.race.startAt, data };
+    if (this.role === 'guest') this.link?.send(msg);
+    else for (const n of this.race.nums) {
+      if (n && n !== except) this._player(n)?.link?.send(msg);
     }
   }
 
@@ -1147,6 +1160,10 @@ export class MpSession {
       }
       case 'syncAck':
         this._observeClock(msg.t0, msg.th, now);
+        break;
+      case 'combat':
+        if (this.phase === 'race' && this.race && msg.race === this.race.startAt)
+          this._emit('onCombat', msg.data, 0);
         break;
       case 'hit':
         if (this.phase === 'race' && this.race && msg.race === this.race.startAt
