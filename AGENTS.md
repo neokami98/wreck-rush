@@ -1,6 +1,6 @@
 # Wreck Rush
 
-Mobile-first 3D combat racing game for 2-4 friends, inspired by the arcade combat-racing genre. All names, art, tracks and sounds are original. No real car brands.
+Mobile-first 3D arcade combat racing and arena battle game for solo play and up to four human players online, with competitive computer-controlled opponents in V1. All names, art, tracks and sounds are original. No real car brands.
 
 ## Working rules
 - Build only the task you are asked for. Do not start the next one.
@@ -9,7 +9,7 @@ Mobile-first 3D combat racing game for 2-4 friends, inspired by the arcade comba
 - Follow Testing and Report below. Stop any server you start.
 - Keep replies short: what changed, how to test, anything unfinished. Do not paste code into chat.
 - Be honest about what you could not test.
-- Commit locally after each working step. After checks pass, bump VERSION in js/config.js and push to origin main. Never force push. If the push fails, do not retry or work around it; tell the user.
+- Commit locally after each working step. For a gameplay release, after checks pass, bump VERSION in js/config.js and push to origin main. Documentation-only corrections do not change the runtime version. Never force push. If the push fails, do not retry or work around it; tell the user.
 
 ## Testing
 Run every applicable check in [the combat plan](docs/powerups.md#testing), including syntax and imports, all three Node suites, delayed and lossy health agreement, two-player browser firing and warnings, console errors, all cameras at both landscape sizes, High/Low frame time under effects and the listed regressions.
@@ -18,7 +18,7 @@ Run every applicable check in [the combat plan](docs/powerups.md#testing), inclu
 Follow [the report requirements](docs/powerups.md#report). Record Pass, Fail or Not tested for each check, method, measurements and reasons for untested checks, changed files, problems, tuning choices and next-round checks. Never mark an unrun check Pass.
 
 ## Priorities
-Smooth and quick to respond, lowest practical latency, quality over quantity, fun over realism.
+Smooth and quick to respond, lowest practical latency, high-quality immersive and replayable competitive gameplay, quality over quantity, fun over realism. Premium presentation, gameplay depth and stable performance are joint requirements, not substitutes for one another. Preserve approved controls, handling and network behaviour.
 
 ## Tech
 - Plain HTML, CSS and JavaScript ES modules. No build step, no framework, no physics library, no server of our own.
@@ -34,7 +34,8 @@ Create a file only when it is needed.
 More maps and modes will be added later: keep map data, mode rules, cars and power-ups separate.
 
 ## Style
-3D low-poly, neon at dusk. Simple fake glow, no real-time shadows, no heavy post-processing.
+Current implementation: 3D low-poly, neon at dusk. Simple fake glow, no real-time shadows, no heavy post-processing. These are the current baseline, not the final visual ceiling.
+- V1 premium graphics phase: pursue detailed original geometry, efficient PBR materials and textures, HDRI/environment lighting, soft shadows, reflections or performance-efficient alternatives, emissive bloom, colour grading and particle effects where they materially improve the experience. Profile and validate the rendering choices on target devices; do not blindly enable expensive effects or sacrifice responsive gameplay.
 
 ## Performance
 - Target 60 fps on a mid-range phone. Never trade response or 60 fps for looks.
@@ -42,6 +43,8 @@ More maps and modes will be added later: keep map data, mode rules, cars and pow
 - Fixed 60 Hz physics step with interpolated rendering, so 90/120 Hz screens drive the same.
 - Avoid creating objects every frame.
 - Graphics quality High/Low (default High), chosen in Settings and remembered. Low uses pixel ratio 1, hides distant scenery (mountains, skyline, floating crystals, rocks), cuts particles (no drift smoke, ~30% sparks/boost trail) and turns speed streaks off.
+- Before Round 3 expands the racer count: independently profile v0.6.1. The Round 2 report records about 58–59 fps on a headless laptop, p95 17.1–17.3 ms and rare frame intervals up to 183 ms. The cause and real-phone performance are not established. Reproduce and investigate spikes using representative sustained races, combat/effects and High/Low settings; record frame-time distributions (including tail latency and worst spikes), main-thread/physics/render/audio/network work, allocations and thermal/mobile observations when available. Establish a measured baseline and investigate unacceptable regressions before adding more load. Do not treat average FPS alone as proof of smoothness.
+- Recheck performance when increasing racer count, changing the track, introducing arena play or adding premium graphics. Validate proposed grid sizes on representative devices and real multiplayer connections, with sustained play, not just short desktop samples. Keep the target of 60 fps on mid-range phones and lowest practical input/network latency; do not silently reduce racer counts during a race or claim quality/performance acceptance without evidence. Larger grids must be validated before being offered.
 
 ## Controls (landscape)
 - The car accelerates by itself.
@@ -83,14 +86,21 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Synth levels and BPM live in `CONFIG.audio`.
 
 ## Race
-- 3 laps, each about 52–56 s for a clean driver on the main road (about 3 minutes in total). 1 car, 4 colours. No AI opponents in V1.
+- 3 laps on the current racing circuit. The historical 52–56 s clean-lap target predates the v0.6.1 speed adjustment; the measured non-drifting centreline simulation at 36 m/s is 62.22 s main, 59.48 s shortcut (2.72 s saved). Actual human drift/boost lap times and the later harder track's target remain to be playtested. The current car model has four human colour choices; competitive AI is now in V1.
 - Track (`js/maps/neon-loop.js`, trackVersion 4): closed loop, 2141.6 m main loop, half-width 9.1 m (wide enough for 4 cars side by side), varied corners worth drifting, a chicane and one shortcut. The shortcut is 345.4 m, half-width 5.7 m, leaves the main road at s≈1523 m and rejoins at s≈1967 m (444 m main span) with about 40 m minimum centreline radius. Track version was bumped to 4 for the v0.6.1 36 m/s top speed so old best laps reset.
 - Shortcut rules: wider and gentler entry/exit so a new player can take it at speed without braking; a clean run still saves time at 36 m/s, a scraping run saves little or nothing (loses time). A warning sign sits at least 3 s before the turn at top speed (138 m ≈ 3.83 s at 36 m/s), glowing amber arrows lead into it on the road from 120 m before the fork (≈ 3.33 s), and a lit gate marks the entrance. Keep the split/join free of hard-edged patches and keep arches clear of the mouths. Tune by simulation, not guesswork.
 - Lap counting uses ordered checkpoints, so cutting and reversing cannot count. The shortcut is a valid route with its own checkpoint handling.
 - Finish screen shows total time, race best lap and all-time best lap. Bump `trackVersion` in map data whenever the track changes so stored best laps reset. Old best laps are per map id + track version (`wr_best_lap_<mapId>_v<trackVersion>`); the v0.4 track is v3, so v0.3 best laps no longer show.
-- Solo time trial for practice and testing.
+- Preserve the existing ordinary Solo time trial for practice and records, and retain the hidden non-competitive combat test mode. Add competitive solo racing as a distinct experience in Round 3.
 
-## Online race (v0.6.1)
+## Competitive AI (approved V1; Round 3, v0.6.2; not implemented at v0.6.1)
+- Keep the online human-player capacity at four. Separate human connection slots from total race grid capacity. Start with a configurable six-racer target for competitive races with AI enabled; six is a starting point for gameplay testing, not a permanent maximum. Support expanding the starting grid, racer identity/colour display, standings and combat without hard-coding the six-car assumption. Design total racer capacity as an adjustable race-setup setting (solo player or online host); the exact selectable grid sizes and upper limit must be finalized through playtesting and performance validation before release.
+- AI automatically fills unused racer slots based on the selected/validated total and the participating human racers at race start: one human + five AI, two + four, three + three, or four + two for a six-car grid. In competitive solo, the human races five AI at the initial target. Online AI is optional via a host setting; with AI off preserve the existing human-only race flow. Confirm roster rules for any host-only online session when implementing the round; preserve existing mid-race join, disconnect, reserved-slot and rematch semantics rather than silently replacing human racers mid-race.
+- Easy, Medium and Hard difficulty. AI must be genuinely competitive, not passive targets: racing lines, braking and drifting, overtaking, shortcuts, avoiding walls and traffic, proactive pickup choice, forward/backward attacks, counters, defensive Shield use, healing, wreck/respawn, tactical recovery and situational decisions.
+- Use the same shared Car physics, track/checkpoint rules, inventory, combat, speed and catch-up as humans; no hidden AI-only speed boosts or unfair powers. In online play the host simulates the AI and distributes their authoritative racer state; distinguish AI racer IDs from human room/connection slots. Ensure positions, damage, pickups, finish results and rematches are consistent for every player.
+- Test competitive solo and online AI-enabled/disabled, combinations of one to four human entrants with the initial six-racer target, difficulty fairness, opponent behaviour, mixed-racer combat and network agreement, complete race flow, grid layout, sustained host/guest performance and human-controlled car responsiveness. Tune based on actual races. Do not alter approved handling or introduce higher racer counts without validation.
+
+## Online race (current v0.6.1 baseline; AI expansion defined above)
 - Menu: Solo, Host, Join. Nickname (10 chars, remembered in `wr_nickname_v1`, blank names assigned Racer 1–4 by host slot); same colour picker as solo. Host gets a 4-character room code (alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, no ambiguous 0/O/1/I/L). PeerJS id is `wreckrush-neon-` + code; show the code, never the raw id.
 - Lobby: player rows with name, car colour, READY/NOT READY/NEXT RACE, HOST badge (the host row shows the badge only, not also "· HOST" after the name), and smoothed fast-channel RTT in ms with Direct or Relay for each host link. Refresh every `rosterMs`. Leave the route blank if selected ICE candidate stats are unavailable. Guests pick a free colour and tap READY/CANCEL READY. Host START is enabled only with 2-4 players and every guest ready (host need not be ready); host leaving returns guests to the menu. Guests can LEAVE from the lobby/results; host leaving the results returns guests to the menu too.
 - Host lobby Share code uses Web Share with "Join my Wreck Rush race! Code: XXXX" and https://neokami98.github.io/wreck-rush/?room=XXXX. Fall back to copying both and showing "Copied". Link previews describe the neon arcade racer for up to four players with room codes.
@@ -106,7 +116,7 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Send reliable goodbye on Leave and non-persisted pagehide, never on minimise. Host goodbye returns guests to the menu. Guest goodbye frees the slot. During countdown and racing the 10 s silence rule and link-close removal still apply to active racers. Waiting guests remain exempt.
 
 ## Damage and bumps (v0.5.1)
-- 100 health, HUD bar. Normal solo stays at full health. Walls only slow. See [combat rules](docs/powerups.md) for attacks, counters and hidden test mode.
+- 100 health, HUD bar. Ordinary solo time trial stays at full health; competitive solo racing and arena battles use combat health rules. Walls only slow. See [combat rules](docs/powerups.md) for attacks, counters and hidden test mode.
 - Two collision circles per car (`bump.radius` 1.02, `circleOffset` 0.95). Each phone separates its own car by up to 0.2 m per fixed step. Closing hits deliver a capped kick over 0.15 s. Sideways motion decays independently of tyre grip. Light rubbing only separates the cars. Use the rotated body footprint for rail clearance, redirect trapped overlap along the rail and cancel any remaining outward shove on impact.
 - Rammer: whoever closes faster; closer than `rammerMargin` 0.6 m/s or `rammerMarginShare` 8% of closing speed (whichever is larger) is a head-on. Closing speed ≥ `solidSpeed` 5 m/s: victim 4 (`victimSolidDamage`), rammer 0. ≥ `hardSpeed` 12 m/s: victim 10 (`victimHardDamage`), rammer 5 (`rammerHardDamage`). Head-on: both take the victim value. A pair must separate by `releaseGap` beyond contact and wait at least `pairCooldown` 1 s between damaging hits. No damage in the first 3 s or while protected.
 - Both phones predict local contact effects and impulse immediately. Report every qualifying impact reliably, even if the rammer takes zero damage. The host accepts the first report referencing the previous pair ID in this race and sends both owners one numbered hit with mirrored roles and normals. Each owner applies damage once. A missed contact also gets its shove and effects on confirmation.
@@ -128,13 +138,17 @@ Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values and r
 - Refuse a join if VERSION differs or the room is full. Show VERSION on the menu, HUD and join errors.
 - `js/modes/mp.js` (MpSession) is transport- and clock-injectable; keep it free of DOM/PeerJS so the Node simulation can run the same session code over a fake network (`opts.net`, `opts.now`, `opts.track`).
 
-## Batches (V1)
-1. Driving: car, track, touch and keyboard controls, camera views, speed, lap timer, Web Audio sound/music, pause, GitHub Pages. (Built; now being improved.)
-2. Multiplayer race: host, join code, lobby, synced cars, countdown, laps, positions, results, rematch. (Built in v0.5, plus health and bump damage.)
-3. Combat and polish: power-ups, health, wreck and respawn, sound, effects, menus, time trial.
+## Arena battle mode (approved V1; not implemented)
+- A separate mode with dedicated original arena map(s), distinct from lap racing. Initial approved design: compact combat arena, 3-minute timed round, points for damage plus a bonus per wreck, wrecked cars respawn, ample power-up opportunities, highest score wins. Reuse shared vehicle/combat logic where appropriate; keep arena map data and scoring rules separate from race rules.
+- Arena is a required part of the first finished V1, not a post-V1 extra. Final scoring values, arena layout, AI participation/behaviour, player and total racer limits for arena, tie-breaks, balance, UX and detailed acceptance gates need their own design and playtesting decisions before implementation. Do not start it during the AI racing round.
+
+## V1 roadmap and release gates
+1. Driving and controls (built), multiplayer and room recovery (built), Round 1 combat v0.6.0 (built), Round 2 combat v0.6.1 (released on main). The v0.6.1 real-phone playtest, sustained mobile performance, public networking and actual gameplay balance remain unverified; the reported Node/desktop checks are not proof of physical-phone acceptance.
+2. Before Round 3: review v0.6.1 gameplay and performance; investigate the reported long frame intervals and record the baseline before expanding the grid.
+3. Round 3, v0.6.2: Codex competitive AI racing as specified above; measure and recheck shared combat and multiplayer. Use existing [combat plan](docs/powerups.md) and the Round 2 report for applicable regressions.
+4. Round 4, v0.7.0: Codex harder racing track, race/gameplay review, four-human multiplayer testing, balancing and defect fixes.
+5. Round 5, v0.8.0: Codex premium graphics, with sustained performance and lowest practical latency. Preserve the agreed racing milestone numbers; arena implementation scheduling and any version changes must be finalized separately, coordinating arena needs with the graphics work.
+6. Arena mode and integration are mandatory before V1 acceptance. Finish with comprehensive real-device, cross-network, full-race/arena, AI, combat, visuals, responsiveness and regression testing. No V1 completion claim while required checks are unrun or known material defects remain.
 
 ## After V1 (do not build yet)
-1. A second race map.
-2. Battle mode: compact arena, 3-minute round, points for damage plus a bonus per wreck, wrecked cars respawn, highest score wins.
-3. Competitive AI opponents.
-4. More maps.
+- Additional racing and arena maps or further expansion beyond the approved V1 scope, unless the user expressly brings them into V1.
