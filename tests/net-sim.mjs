@@ -207,7 +207,10 @@ function predictError(mode, rtt, loss) {
       queue.splice(k, 1)[0].run();
     }
     if (i === i0) {
-      if (mode === 'slow') truth.applyHit(0.4, 1, 1.5);
+      if (mode === 'strike') {
+        truth.applyHit(.4, 1, 1.5);
+        truth.reactToAttack('missile', 1, 0);
+      } else if (mode === 'slow') truth.applyHit(0.4, 1, 1.5);
       else truth.applyNitro(2);
     }
     truth.step(dt, { steer: 0 }, flat);
@@ -219,6 +222,7 @@ function predictError(mode, rtt, loss) {
         slip: truth.slipAngle, health: 100, s: truth.z, lapsDone: 0, boostTime: truth.boostTime,
         kickX: 0, kickZ: 0, pendingX: 0, pendingZ: 0, pendingSpeed: 0, kickTime: 0, railRecovery: 0,
         slowShare: truth.slowShare, slowTime: truth.slowTime, nitroTime: truth.nitroTime, catchUpShare: 0,
+        bargeX: truth.bargeX, bargeZ: truth.bargeZ,
         drifting: truth.drifting, boosting: truth.boostTime > 0 || truth.nitroTime > 0, braking: false,
         wrecked: false, protected: false, wall: false, finished: false, started: true, nitro: truth.nitroTime > 0,
       };
@@ -235,4 +239,4 @@ function predictError(mode, rtt, loss) {
   console.log(`${mode} @ ${rtt} ms RTT, ${loss * 100}% loss/hop: prediction error base mean ${(win.base.e / win.base.n).toFixed(2)} m (max ${win.base.max.toFixed(2)}), ${mode} mean ${(win.active.e / win.active.n).toFixed(2)} m (max ${win.active.max.toFixed(2)})`);
   assert(win.active.e / win.active.n < 2.5 && win.active.max < 8);
 }
-for (const rtt of [50, 150, 300]) for (const mode of ['slow', 'nitro']) predictError(mode, rtt, 0.30);
+for (const rtt of [50, 150, 300]) for (const mode of ['slow', 'nitro', 'strike']) predictError(mode, rtt, 0.30);

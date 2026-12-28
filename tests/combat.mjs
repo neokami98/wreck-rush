@@ -368,6 +368,26 @@ for (const kind of Object.keys(CONFIG.combat.reaction)) {
   assert.equal(c.bargeX, 0);
 }
 
+// Two heavy shots arrive on the same tick. Only one can move the victim.
+for (const shield of [false, true]) {
+  const c = setup(10, 30), feedback = [];
+  c.speed = 36;
+  game.cue = (kind, x, z, num, attack) => feedback.push([kind, num, attack?.kind]);
+  if (shield) game.players[1].shield = 5;
+  fire('missile');
+  fire('missile');
+  advance(.5);
+  assert.equal(c.health, shield ? 100 : 65);
+  assert.equal(c.speed, shield ? 36 : 36 * .6);
+  assert.equal(feedback.filter(([k]) => k === 'confirm').length, shield ? 0 : 1);
+  assert.equal(feedback.filter(([k]) => k === 'denied').length, shield ? 2 : 1);
+  assert.equal(feedback.filter(([k]) => k === 'impact').length, shield ? 0 : 1);
+  assert.equal(feedback.filter(([k]) => k === 'block').length, shield ? 2 : 1);
+  if (shield) assert.equal(Math.hypot(c.bargeX, c.bargeZ) + Math.abs(c.slipAngle), 0);
+  else assert.ok(Math.hypot(c.bargeX, c.bargeZ) > 0);
+  game.cue = null;
+}
+
 // Hit speed loss: cut now, cancel bursts, hold reduced cap, protection timer.
 {
   const c = flatCar(53);
