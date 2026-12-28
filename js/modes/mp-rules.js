@@ -11,6 +11,7 @@ export const FLAG = {
   wall: 32,
   finished: 64,
   started: 128,
+  nitro: 256,
 };
 
 function clamp(v, lo, hi) {
@@ -33,7 +34,8 @@ export function packFlags(st) {
     | (st.protected ? FLAG.protected : 0)
     | (st.wall ? FLAG.wall : 0)
     | (st.finished ? FLAG.finished : 0)
-    | (st.started ? FLAG.started : 0);
+    | (st.started ? FLAG.started : 0)
+    | (st.nitro ? FLAG.nitro : 0);
 }
 
 // Compact array for the fast (unordered, no-retransmit) channel.
@@ -55,6 +57,10 @@ export function encodeState(num, seq, st, time, raceId) {
     Math.round((st.pendingX || 0) * 100), Math.round((st.pendingZ || 0) * 100),
     Math.round((st.pendingSpeed || 0) * 100), Math.round((st.kickTime || 0) * 1000),
     Math.round((st.railRecovery || 0) * 1000),
+    Math.round((st.slowShare || 0) * 1000),
+    Math.round((st.slowTime || 0) * 1000),
+    Math.round((st.nitroTime || 0) * 1000),
+    Math.round((st.catchUpShare || 0) * 1000),
   ];
 }
 
@@ -65,6 +71,8 @@ export function decodeState(a) {
     boostTime: a[14] / 1000, kickX: a[15] / 100, kickZ: a[16] / 100,
     pendingX: a[17] / 100, pendingZ: a[18] / 100, pendingSpeed: a[19] / 100,
     kickTime: a[20] / 1000, railRecovery: a[21] / 1000,
+    slowShare: a[22] / 1000, slowTime: a[23] / 1000,
+    nitroTime: a[24] / 1000, catchUpShare: a[25] / 1000,
   };
 }
 
@@ -112,6 +120,12 @@ export class RemoteTrack {
     c.drifting = !!(st.flags & FLAG.drifting);
     c.driftTime = 0;
     c.boostTime = st.boostTime;
+    c.nitroTime = st.nitroTime || 0;
+    c.slowShare = st.slowShare || 0;
+    c.slowTime = st.slowTime || 0;
+    c.catchUpShare = st.catchUpShare || 0;
+    c.attackProtect = 0;
+    c.bargeX = c.bargeZ = 0;
     c.wallContact = st.flags & FLAG.wall ? 1 : 0;
     c.reverseHeld = st.speed < 0;
     c.stillTime = 0;
@@ -203,6 +217,11 @@ export class RemoteTrack {
     out.driftTime = out.drifting ? 0.2 : 0;
     out.boosting = !!(flags & FLAG.boosting);
     out.boostTime = c.boostTime;
+    out.nitro = !!(flags & FLAG.nitro) || c.nitroTime > 0;
+    out.nitroTime = c.nitroTime;
+    out.slowShare = c.slowShare;
+    out.slowTime = c.slowTime;
+    out.catchUpShare = c.catchUpShare;
     out.braking = !!(flags & FLAG.braking);
     out.wallContact = c.wallContact;
     out.wallSide = 0;

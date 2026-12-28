@@ -902,8 +902,13 @@ function boot() {
     outgoing.s = car.s;
     outgoing.lapsDone = race.lapTimes.length;
     outgoing.drifting = car.drifting;
-    outgoing.boosting = car.boostTime > 0;
+    outgoing.boosting = car.boostTime > 0 || car.nitroTime > 0;
     outgoing.boostTime = car.boostTime;
+    outgoing.nitro = car.nitroTime > 0;
+    outgoing.nitroTime = car.nitroTime;
+    outgoing.slowShare = car.slowShare;
+    outgoing.slowTime = car.slowTime;
+    outgoing.catchUpShare = car.catchUpShare;
     outgoing.braking = car.braking;
     outgoing.wrecked = car.wrecked;
     outgoing.protected = car.protectTimer > 0;
