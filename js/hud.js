@@ -1,6 +1,6 @@
 // Wreck Rush — DOM HUD, minimap, overlays.
 
-import { CONFIG } from './config.js';
+import { CONFIG, racerColour } from './config.js';
 import { ITEMS } from './powerups.js';
 
 export function formatTime(seconds) {
@@ -774,7 +774,7 @@ export class Hud {
         li.appendChild(place);
         const dot = document.createElement('span');
         dot.className = 'lobby-dot';
-        const col = CONFIG.carColors[r.colour] || CONFIG.carColors[0];
+        const col = racerColour(r.colour);
         dot.style.setProperty('--dot', hex(col.body));
         li.appendChild(dot);
         const name = document.createElement('span');

@@ -95,7 +95,7 @@ export class Car {
     this.resetHealth();
   }
 
-  // Starting grid slot (0-3): two rows of two, host in slot 0.
+  // Starting grid slot: two per row, host in slot 0.
   placeOnGrid(track, slot, G = CONFIG.multiplayer.grid) {
     const s = track.length - G.back - Math.floor(slot / 2) * G.rowSpacing;
     const lateral = (slot % 2 === 0 ? -1 : 1) * G.side;

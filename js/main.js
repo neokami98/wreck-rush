@@ -1,6 +1,6 @@
 // Wreck Rush — bootstrap, game states and the fixed-step loop.
 
-import { CONFIG, VERSION } from './config.js';
+import { CONFIG, VERSION, RACER_IDS } from './config.js';
 import MAP from './maps/neon-loop.js';
 import { Track } from './track.js';
 import { Car } from './car.js';
@@ -432,7 +432,7 @@ function boot() {
     race.records = !testMode;
     if (testMode) {
       setCombat(true);
-      renderer.setRacePlayers(combat.players.map(p => ({
+      renderer.setRacePlayers(combat.players.filter(p => p.present).map(p => ({
         num: p.num, name: 'Target ' + p.num, colour: (colour + p.num) % CONFIG.carColors.length,
       })), 0);
       renderer.setMpSession(combat);
@@ -490,7 +490,7 @@ function boot() {
   let hostTries = 0;
   let joinProgressKey = '';
   const remScratch = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < RACER_IDS; i++) {
     remScratch.push({
       num: i, x: 0, z: 0, yaw: 0, speed: 0, speedKmh: 0, steer: 0, slipAngle: 0, slip: 0,
       drifting: false, driftTime: 0, boosting: false, boostTime: 0, braking: false,

@@ -1,6 +1,6 @@
 // Wreck Rush — shared packet, prediction and contact rules. No DOM or timers.
 import { Car, railLimit } from '../car.js';
-import { CONFIG } from '../config.js';
+import { CONFIG, RACER_IDS } from '../config.js';
 
 export const FLAG = {
   drifting: 1,
@@ -243,7 +243,7 @@ export class ContactResolver {
   constructor(cfg = CONFIG.multiplayer) {
     this.B = cfg.bump;
     this.H = cfg.health;
-    this.pairs = Array.from({ length: cfg.maxPlayers }, () => ({}));
+    this.pairs = Array.from({ length: RACER_IDS }, () => ({}));
     this.events = [];
     this.reset();
   }

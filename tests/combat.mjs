@@ -38,7 +38,7 @@ function advance(t) {
 function fire(kind, back = false) {
   game.local.slots[game.local.selected] = kind;
   assert.ok(game.fire(back));
-  return game.shots.find(s => s.active && s.id === game.sequence * 4);
+  return game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
 }
 
 setup(45);
@@ -432,7 +432,7 @@ function place(car, s, lateral = 0) {
   return car;
 }
 function findShot(seq, num = 0) {
-  return game.shots.find(s => s.id === seq * 4 + num);
+  return game.shots.find(s => s.id === seq * game.players.length + num);
 }
 
 // All eight pickup kinds exist on the track and in test mode.
@@ -546,7 +546,7 @@ function findShot(seq, num = 0) {
   assert.ok(useLocal(0));
   assert.equal(game.local.slots[0], 'bolts');
   assert.equal(game.local.charges[0], 2);
-  const first = game.shots.find(s => s.active && s.id === game.sequence * 4);
+  const first = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
   assert.ok(first && first.kind === 'bolts');
   advance(0.6);
   assert.equal(target.health, 85);
@@ -574,7 +574,7 @@ function findShot(seq, num = 0) {
   game.local.pose.yaw = game.local.pose.travel + Math.PI / 2;
   give(0, 'bolts');
   assert.ok(useLocal(0));
-  const gone = game.shots.find(s => s.active && s.id === game.sequence * 4);
+  const gone = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
   advance(0.3);
   assert.ok(gone.hidden || !gone.active, 'Bolt must be stopped by a wall');
   assert.equal(target.health, 100);
@@ -583,7 +583,7 @@ function findShot(seq, num = 0) {
   target = setup(10, 60);
   give(0, 'missile');
   assert.ok(useLocal(0));
-  const missile = game.shots.find(s => s.active && s.id === game.sequence * 4);
+  const missile = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
   game.players[1].slots[0] = 'bolts';
   game.players[1].charges[0] = 3;
   game.receive({
@@ -601,7 +601,7 @@ function findShot(seq, num = 0) {
   target = setup(20, 60);
   give(0, 'mine');
   assert.ok(useLocal(0, true));
-  const mine = game.shots.find(s => s.active && s.id === game.sequence * 4);
+  const mine = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
   advance(29.5);
   assert.ok(mine.active && !mine.hidden);
   advance(0.6);
@@ -647,7 +647,7 @@ function findShot(seq, num = 0) {
     op: 'fire', num: 1, seq: 1, slot: 0, kind: 'bolts', back: true, at: 0,
     x: target.x, z: target.z, yaw: target.yaw, progress: 25,
   }, 1);
-  const enemyBolt = game.shots.find(s => s.active && s.id === 5);
+  const enemyBolt = game.shots.find(s => s.active && s.id === game.players.length + 1);
   advance(0.1);
   assert.ok(enemyBolt.active);
   give(0, 'shockwave');
@@ -661,7 +661,7 @@ function findShot(seq, num = 0) {
     op: 'fire', num: 1, seq: 1, slot: 0, kind: 'mine', back: true, at: 0,
     x: target.x, z: target.z, yaw: target.yaw, progress: 16,
   }, 1);
-  const enemyMine = game.shots.find(s => s.active && s.id === 5);
+  const enemyMine = game.shots.find(s => s.active && s.id === game.players.length + 1);
   advance(0.02);
   assert.ok(enemyMine.active);
   give(0, 'shockwave');
@@ -672,7 +672,7 @@ function findShot(seq, num = 0) {
   target = setup(10, 40);
   give(0, 'missile', 0);
   assert.ok(useLocal(0));
-  const own = game.shots.find(s => s.active && s.id === game.sequence * 4);
+  const own = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
   give(0, 'shockwave', 1);
   assert.ok(useLocal(1));
   assert.equal(own.active, true);

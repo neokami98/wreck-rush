@@ -145,6 +145,18 @@ export const CONFIG = {
     ],
   },
 
+  racing: {
+    target: 6, // Total grid with AI. Human connection slots stay reserved.
+    names: ['Flux', 'Kite', 'Vega', 'Sparks', 'Echo'],
+    colours: [
+      { body: 0x995aff, accent: 0xf1dfff, glow: 0xb895ff },
+      { body: 0xff334d, accent: 0xffe8cd, glow: 0xff5264 },
+      { body: 0x36f5a3, accent: 0xe0fff0, glow: 0x48ffb0 },
+      { body: 0xffdf38, accent: 0xffffdd, glow: 0xffef60 },
+      { body: 0x527aff, accent: 0xdeeaff, glow: 0x759dff },
+    ],
+  },
+
   multiplayer: {
     maxPlayers: 4,
     codeLength: 4,
@@ -184,7 +196,6 @@ export const CONFIG = {
     finishGrace: 30,           // seconds after the winner before the race ends
     standingsMs: 220,          // host position broadcast interval
     grid: {
-      slots: 4,
       back: 9,                 // front row distance behind the start line (m)
       rowSpacing: 5.6,         // rear row sits this far further back (m)
       side: 2.8,               // lateral offset from the centreline (m)
@@ -328,3 +339,15 @@ export const CONFIG = {
 };
 
 export default CONFIG;
+
+// IDs below maxPlayers are always human, including late joiners. Area hits
+// use one bit per address. Reject unsupported configurations at startup.
+export const RACER_IDS = CONFIG.multiplayer.maxPlayers + CONFIG.racing.target - 1;
+if (RACER_IDS > 32 || CONFIG.racing.target < CONFIG.multiplayer.maxPlayers) {
+  throw new RangeError('Grid must fit human slots and 32-bit combat masks');
+}
+
+export function racerColour(index) {
+  return CONFIG.carColors[index] || CONFIG.racing.colours[(index - CONFIG.carColors.length)
+    % CONFIG.racing.colours.length] || CONFIG.carColors[0];
+}

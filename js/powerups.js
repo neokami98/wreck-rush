@@ -1,10 +1,10 @@
 // Fixed-step combat shared by phones and the hidden solo range. Only discrete
 // actions cross the reliable channel. Movement snapshots stay unchanged.
-import { CONFIG } from './config.js';
+import { CONFIG, RACER_IDS as COUNT } from './config.js';
 import { Car } from './car.js';
 
 const C = CONFIG.combat;
-const COUNT = CONFIG.multiplayer.maxPlayers;
+
 export const ITEMS = {
   nitro: { colour: '#ff8a2b', path: 'M12 2Q16 7 14 11Q18 12 17 16Q16 22 12 22Q8 22 7 16Q6 12 10 11Q8 6 12 2Z M12 15v4' },
   repair: { colour: '#56ff8f', path: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z' },
@@ -56,7 +56,7 @@ export class Combat {
     this.patches = Array.from({ length: C.storm.poolSize }, () => ({ active: false }));
     this.players = Array.from({ length: COUNT }, (_, num) => ({
       num, slots: Array(C.slots).fill(null), charges: Array(C.slots).fill(0),
-      pose: null, targetCar: num ? new Car() : null,
+      pose: null, targetCar: num && num <= C.targets.length ? new Car() : null,
     }));
     this._pose = {};
     this._proj = {};
@@ -72,7 +72,6 @@ export class Combat {
     this.active = !!car;
     this.now = this.frameTime = this.sequence = this.revision = 0;
     this.warning = null;
-    this.lastRow = null;
     this.warnUntil = 0;
     for (const spot of this.pickups) {
       spot.ready = spot.generation = 0;
@@ -86,9 +85,12 @@ export class Combat {
       p.health = CONFIG.multiplayer.health.max;
       p.finished = p.dead = false;
       p.pose = p.num === this.self ? car : null;
-      p.present = !!car && (this.test || session.race.nums.includes(p.num));
-      p.owned = this.test || p.num === this.self;
-      if (this.test && p.num) {
+      p.lastRow = null;
+      p.present = !!car && (this.test ? p.num <= C.targets.length : session.race.nums.includes(p.num));
+      const bot = session?.bots?.byNum[p.num];
+      p.owned = p.present && (this.test || p.num === this.self || !!bot);
+      if (bot) p.pose = bot.car;
+      if (this.test && p.present && p.num) {
         p.pose = p.targetCar;
         p.pose.reset(this.track);
         p.progress = C.targets[p.num - 1].start;
@@ -146,6 +148,7 @@ export class Combat {
       const s = this.shots[i];
       if (s.owner === num) s.active = false;
     }
+    for (const patch of this.patches) if (patch.owner === num) patch.active = false;
     this.revision++;
   }
 
@@ -160,15 +163,15 @@ export class Combat {
     this.revision++;
   }
 
-  _ahead() {
+  _ahead(owner = this.local) {
     let best = Infinity, target = -1;
     for (let i = 0; i < COUNT; i++) {
       const p = this.players[i];
-      if (p === this.local || !p.present || !p.pose || p.finished || p.dead || p.pose.wrecked) continue;
+      if (p === owner || !p.present || !p.pose || p.finished || p.dead || p.pose.wrecked) continue;
       // The last snapshot carries lap progress, while x/z have already been
       // predicted to the present. Use that same visible position for targeting.
       const visible = this.track.projectInto(p.pose.x, p.pose.z, this._proj);
-      const gap = p.progress + this.track.deltaS(p.pose.s, visible.s) - this.local.progress;
+      const gap = p.progress + this.track.deltaS(p.pose.s, visible.s) - owner.progress;
       if (gap > 0 && gap < best) {
         best = gap;
         target = i;
@@ -209,13 +212,14 @@ export class Combat {
       && [m.at, m.x, m.z, m.yaw, m.progress].every(Number.isFinite);
   }
 
-  fire(back = false) {
-    const p = this.local, c = p.pose, slot = p.selected, kind = p.slots[slot];
+  fire(back = false, p = this.local) {
+    if (!p.owned || this.test && p !== this.local) return false;
+    const c = p.pose, slot = p.selected, kind = p.slots[slot];
     if (!this.active || !kind || p.finished || p.dead || !c || c.wrecked) return false;
     const msg = {
-      op: 'fire', num: this.self, seq: ++this.sequence, slot, kind, back,
+      op: 'fire', num: p.num, seq: ++this.sequence, slot, kind, back,
       at: this.now, x: c.x, z: c.z, yaw: c.yaw, progress: p.progress,
-      target: kind === 'missile' && !back ? this._ahead() : -1,
+      target: kind === 'missile' && !back ? this._ahead(p) : -1,
     };
     if (kind === 'storm') {
       // The host places the three lightning patches ahead of the leader and
@@ -563,7 +567,7 @@ export class Combat {
     this.cue?.('impact', p.pose.x, p.pose.z, p.num);
   }
 
-  _collect(c) {
+  _collect(c, p = this.local) {
     if (!c) return;
     // On the narrower shortcut the trigger circles overlap. Pick the nearest
     // icon once per pass, even while a guest is waiting for a reliable grant.
@@ -574,12 +578,12 @@ export class Combat {
       const dx = spot.x - c.x, dz = spot.z - c.z, d2 = dx * dx + dz * dz;
       if (d2 <= closest) { closest = d2; id = i; }
     }
-    if (id < 0) { this.lastRow = null; return; }
+    if (id < 0) { p.lastRow = null; return; }
     const spot = this.pickups[id];
-    if (spot.row === this.lastRow) return;
-    this.lastRow = spot.row;
-    if (!this.local.slots.includes(null)) return;
-    this._request({ op: 'take', num: this.self, spot: id, generation: spot.generation, x: c.x, z: c.z });
+    if (spot.row === p.lastRow) return;
+    p.lastRow = spot.row;
+    if (!p.slots.includes(null)) return;
+    this._request({ op: 'take', num: p.num, spot: id, generation: spot.generation, x: c.x, z: c.z });
   }
 
   _route(s, distance) {
@@ -737,9 +741,9 @@ export class Combat {
       if (!p.present || !p.owned) continue;
       if (this.test && i) this._driveTarget(p, dt);
       this._syncHealth(p);
+      if (!p.dead && !p.finished && (!this.test || !i)) this._collect(p.pose, p);
     }
     this._updateCatchUp();
-    if (!this.local.dead && !this.local.finished) this._collect(this.local.pose);
     this.threat = null;
     this._closest = Infinity;
     for (let i = 0; i < this.shots.length; i++) {

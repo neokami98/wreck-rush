@@ -1,7 +1,7 @@
 // Wreck Rush — scene, neon track visuals, low-poly car, chase camera and effects.
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG, RACER_IDS, racerColour } from './config.js';
 import { CombatView } from './combat-view.js';
 
 const TAU = Math.PI * 2;
@@ -1748,7 +1748,7 @@ export class Renderer {
     this.setCarColor(0);
 
     // Other racers (online play): one extra car + name tag per slot, built lazily.
-    this.remoteRigs = [null, null, null, null];
+    this.remoteRigs = Array(RACER_IDS).fill(null);
     this.mpSession = null;
     this._remoteSt = {
       x: 0, z: 0, yaw: 0, speed: 0, speedKmh: 0, steer: 0, slipAngle: 0, slip: 0,
@@ -1797,7 +1797,7 @@ export class Renderer {
   }
 
   _paintCar(car, index) {
-    const c = CONFIG.carColors[index] || CONFIG.carColors[0];
+    const c = racerColour(index);
     car.bodyMat.color.setHex(c.body);
     car.bodyMat.emissive.setHex(c.glow);
     car.accentMat.color.setHex(c.accent);
@@ -1842,7 +1842,7 @@ export class Renderer {
 
   setCarColor(index) {
     this._paintCar(this.car, index);
-    this.carColor.setHex((CONFIG.carColors[index] || CONFIG.carColors[0]).glow);
+    this.carColor.setHex(racerColour(index).glow);
     this.colorIndex = index;
   }
 
@@ -1866,12 +1866,12 @@ export class Renderer {
 
   // players: [{ num, name, colour }]; selfNum is the local car (already built).
   setRacePlayers(players, selfNum) {
-    const seen = [false, false, false, false];
+    const seen = Array(RACER_IDS).fill(false);
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      if (!p || p.num === selfNum || p.num < 0 || p.num > 3) continue;
+      if (!p || p.num === selfNum || p.num < 0 || p.num >= RACER_IDS) continue;
       const rig = this._ensureRemote(p.num);
-      const c = CONFIG.carColors[p.colour] || CONFIG.carColors[0];
+      const c = racerColour(p.colour);
       if (p.name !== rig.name || p.colour !== rig.colour) {
         rig.name = p.name;
         rig.colour = p.colour;

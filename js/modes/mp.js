@@ -6,7 +6,7 @@
 // the host for the synced countdown. Pure logic: the transport is injected
 // (js/net.js on phones, a fake network in the Node simulation test).
 
-import { CONFIG, VERSION } from '../config.js';
+import { CONFIG, VERSION, RACER_IDS } from '../config.js';
 import { RemoteTrack, decodeState, encodeState, packFlags, FLAG } from './mp-rules.js';
 
 function clonePlayer(p) {
@@ -74,6 +74,9 @@ export class MpSession {
     this.track = opts.track || null;
 
     this.selfNum = this.role === 'host' ? 0 : -1;
+    this.solo = !!opts.solo;
+    this.ai = null;
+    this.bots = null;
     this.code = '';
     this.phase = this.role === 'host' ? 'lobby' : 'joining';
     this.players = [];
@@ -167,6 +170,7 @@ export class MpSession {
     this._lastPing = this.now();
     this._lastRoster = this.now();
 
+    if (this.solo) return this;
     const onError = (err) => this._emit('onError', err);
     this._room = this.net.host(code, {
       now: this.now,
@@ -226,7 +230,7 @@ export class MpSession {
   }
 
   _canStart() {
-    if (this.phase !== 'lobby' || this.players.length < 2) return false;
+    if (this.phase !== 'lobby' || (this.solo ? !this.ai : this.players.length < 2)) return false;
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[i];
       if (p.isHost) continue; // the host starts the race; every guest must be ready
@@ -245,6 +249,7 @@ export class MpSession {
       players: this.players.map(clonePlayer),
       canStart: this._canStart(),
       minPlayers: 2,
+      ai: this.ai,
       maxPlayers: this.cfg.maxPlayers,
     };
   }
@@ -433,14 +438,36 @@ export class MpSession {
     }
   }
 
+  setAI(level) {
+    if (this.role !== 'host' || this.phase !== 'lobby') return;
+    this.ai = ['easy', 'medium', 'hard'].includes(level) ? level : null;
+    if (!this.solo) this._broadcastRoster();
+  }
+
+  // Room membership remains human-only, even when a waiting guest joins.
+  _racer(num) {
+    return num < this.cfg.maxPlayers ? this._player(num) : this.race?.drivers.get(num);
+  }
+
   hostStart() {
     if (this.role !== 'host' || this.closed || !this._canStart()) return false;
     const active = this.players.slice().sort((a, b) => a.num - b.num);
     const lead = this.cfg.countdownLeadMs || 0;
     const startAt = this.now() + lead + this.cfg.countdown * 1000;
     const players = active.map((p, i) => ({ num: p.num, name: p.name, colour: p.colour, grid: i }));
+    const drivers = new Map();
+    if (this.ai) {
+      for (let i = 0; players.length < CONFIG.racing.target; i++) {
+        const num = this.cfg.maxPlayers + i;
+        const name = 'AI ' + (CONFIG.racing.names[i] || (i + 1));
+        const colour = CONFIG.carColors.length + i;
+        players.push({ num, name, colour, ai: this.ai, grid: players.length });
+        drivers.set(num, { num, name, colour, state: null });
+      }
+    }
     this.phase = 'countdown';
     this.race = {
+      drivers,
       nums: players.map((p) => p.num),
       players,
       startAt,
@@ -508,14 +535,16 @@ export class MpSession {
   }
 
   // Called by the local game loop at stateHz with local car state fields.
-  sendLocalState(st, localTime = this.now()) {
+  sendLocalState(st, localTime = this.now(), num = this.selfNum) {
     if (this.closed || (this.phase !== 'race' && this.phase !== 'countdown')) return;
-    const snap = Object.assign(this._outState, st);
+    const bot = this.race.drivers?.get(num);
+    const snap = bot ? st : Object.assign(this._outState, st);
     snap.flags = packFlags(st);
-    const arr = encodeState(this.selfNum, ++this._seq, snap,
+    if (this.role === 'host') this._racer(num).state = snap;
+    if (this.solo) return;
+    const arr = encodeState(num, ++this._seq, snap,
       localTime + this.clockOffset, this.race.startAt);
     if (this.role === 'host') {
-      this._player(0).state = snap;
       this._relayState(arr, 0);
     } else if (this.link) {
       this.link.sendFast(arr);
@@ -531,10 +560,10 @@ export class MpSession {
     }
   }
 
-  sendBump(target, info) {
+  sendBump(target, info, from = this.selfNum) {
     if (this.closed || this.phase !== 'race') return;
     const msg = { ...info, t: 'bump', target, race: this.race.startAt, at: this.now() + this.clockOffset };
-    if (this.role === 'host') this._acceptBump(0, msg);
+    if (this.role === 'host') this._acceptBump(from, msg);
     else this.link.send(msg);
   }
 
@@ -548,7 +577,7 @@ export class MpSession {
         || !Number.isFinite(at) || !Number.isFinite(closing) || closing < B.fxSpeed
         || !Number.isFinite(nx) || !Number.isFinite(nz) || Math.abs(Math.hypot(nx, nz) - 1) > 0.01
         || !['rammer', 'victim', 'headon'].includes(role)) return;
-    const key = Math.min(from, target) * this.cfg.maxPlayers + Math.max(from, target);
+    const key = Math.min(from, target) * RACER_IDS + Math.max(from, target);
     const last = this._hits.get(key);
     if (previous !== (last?.id || 0)) return;
     const elapsed = (Math.min(at, this.now()) - race.startAt) / 1000;
@@ -556,7 +585,7 @@ export class MpSession {
     const blocked = FLAG.wrecked | FLAG.protected;
     const damage = msg.vulnerable === true && closing >= B.solidSpeed
       && elapsed >= B.noDamageSeconds && elapsed - damageAt >= B.pairCooldown
-      && !(this._player(from).state?.flags & blocked) && !(this._player(target).state?.flags & blocked);
+      && !(this._racer(from).state?.flags & blocked) && !(this._racer(target).state?.flags & blocked);
     const id = previous + 1;
     this._hits.set(key, { id, damageAt: damage ? elapsed : damageAt });
     const hit = { t: 'hit', race: race.startAt, id, elapsed, damage, closing, num: target, role, nx, nz };
@@ -567,6 +596,7 @@ export class MpSession {
 
   _deliverHit(owner, hit) {
     if (owner === 0) this._emit('onRemoteBump', hit);
+    else if (this.race.drivers?.has(owner)) this.bots.confirm(owner, hit);
     else this._player(owner).link.send(hit);
   }
 
@@ -583,7 +613,7 @@ export class MpSession {
   _recordFinish(num, totalTime, lapTimes) {
     const race = this.race;
     if (!race || race.over || race.nums.indexOf(num) < 0) return;
-    let p = this._player(num);
+    const p = this._racer(num);
     if (!p) return;
     for (let i = 0; i < race.finishers.length; i++) {
       if (race.finishers[i].num === num) return;
@@ -621,7 +651,7 @@ export class MpSession {
     const rows = [];
     for (let i = 0; i < race.nums.length; i++) {
       const n = race.nums[i];
-      const p = this._player(n);
+      const p = this._racer(n);
       if (!p) continue;
       const f = finishers.find((fi) => fi.num === n);
       let key;
@@ -670,7 +700,7 @@ export class MpSession {
     const results = [];
     for (let i = 0; i < s.order.length; i++) {
       const num = s.order[i];
-      const p = this._player(num);
+      const p = this._racer(num);
       const f = race.finishers.find((fi) => fi.num === num);
       results.push({
         num,
@@ -699,6 +729,7 @@ export class MpSession {
     if (this.players.some(p => this._isAway(p))) return false;
     this.phase = 'lobby';
     this.race = null;
+    this.bots = null;
     this.standings = null;
     this._finishSent = false;
     for (let i = 0; i < this.players.length; i++) {
@@ -954,6 +985,7 @@ export class MpSession {
       players: this.players.map(clonePlayer),
       canStart: false,
       minPlayers: 2,
+      ai: this.ai,
       maxPlayers: this.cfg.maxPlayers,
     };
     this._emit('onLobby', state);
@@ -972,6 +1004,7 @@ export class MpSession {
     if (msg.code) this.code = msg.code;
     this.hostNum = msg.hostNum != null ? msg.hostNum : 0;
     const st = msg.state;
+    this.ai = st.ai || null;
     this.players = st.players.map(clonePlayer);
     this._hostPhase = st.phase || 'lobby';
     const self = this._player(this.selfNum);
@@ -992,6 +1025,7 @@ export class MpSession {
 
   _applyLobby(state) {
     if (!state || !Array.isArray(state.players)) return;
+    this.ai = state.ai || null;
     this.players = state.players.map(clonePlayer);
     this._hostPhase = state.phase || 'lobby';
     const self = this._player(this.selfNum);
@@ -1095,7 +1129,7 @@ export class MpSession {
         break;
       case 'start': {
         const players = (msg.players || []).map((p) => ({
-          num: p.num, name: p.name, colour: p.colour, grid: p.grid,
+          num: p.num, name: p.name, colour: p.colour, grid: p.grid, ai: p.ai,
         }));
         this.race = {
           nums: players.map((p) => p.num),
@@ -1298,6 +1332,7 @@ export class MpSession {
   }
 
   sampleRemote(num, nowMs, out, forCollision = false) {
+    if (this.bots?.byNum[num]) return this.bots.sample(num, out);
     const tr = this.tracks.get(num) || this._player(num)?.track;
     if (!tr || !tr.last) return false;
     const now = nowMs + this.clockOffset;
