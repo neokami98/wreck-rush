@@ -23,7 +23,13 @@ Each car has 100 health. Every attack has a counter. Top speed is 36 m/s; steeri
 - Nitro, drift boost and catch-up are carried in the car physics and in the fast car state, so other phones predict speed changes without jumps. Bursts do not stack (the faster burst wins); catch-up adds up to 10% to the base top speed only.
 - Catch-up: no extra speed within 25 m of the leader, rising evenly to the full 10% at 150 m behind.
 
-## Approved combat-feel refinement (not yet implemented)
+## Combat and racing refinement • v0.6.3
+
+After two v0.6.2 phone races the owner provisionally accepted AI competition and control response. Missile impact and the overall combat experience were still too light. [The v0.6.3 report](reports/v0.6.3-codex.md) separates desktop measurements from open playtest questions.
+
+Use the existing speed losses, damage and timers above. An unblocked attack now adds a world-space velocity and briefly deflects travel relative to heading. Normal tyre grip immediately recovers the slip. The rail cancels outward pressure and the strongest permitted resultant velocity is one full Shockwave. Wreck and reset clear it. Attack velocity is independent of bump decay. When present, send its two signed components in hundredths of a metre per second after the usual 26 fast-state fields. An ordinary packet clears them. Both prediction and owner step the same Car.
+
+Trigger the target reaction immediately once per shot or area victim. Apply health on host confirmation. Suppress the repeated local effect, show a shooter confirmation or denial and distinguish a successful interception. Warnings have HUD priority. A single Storm cast should sound once while weaving between its patches. Shield and protection flashes do not impart recoil. Suspension and camera responses, pooled flashes, shards and trails, synthesized audio and vibration never decide contacts or damage.
 
 The owner's Dec 29, 2026 mobile playtest found improved pickup collection but insufficient competition and physical combat feel. Current test targets and primarily speed/health-based hits do not establish whether the full racing combat is enjoyable. After establishing the performance baseline and introducing credible competitive opponents, improve and test attack feedback using Wreck Rush's own original design:
 
@@ -76,7 +82,7 @@ Run every applicable check for the current round.
 - With 50, 150 and 300 ms delays and packet loss, compare final health on both peers. Measure remote-car position error while a car is slowed and while Nitro is active.
 - Measure seconds lost per hit type, clean lap time at the new top speed, and that the shortcut still saves time.
 - Test two players in a real browser. Fire both directions, see warnings and check console errors.
-- Check 844×390 and 667×375 landscape in Far, Near and Driver for clear road and non-overlapping buttons. Check pickup readability at 100 m. Measure frame time with many effects on High and Low.
+- Check 844×390 and 667×375 landscape and a desktop viewport in Standard, Close, Wide and Driver for road visibility and non-overlapping buttons. Inspect pickups at 100 m. Test simultaneous touch, camera preferences, Shake and Motion, frame-time tails under High and Low effects and cleanup on restart.
 - Recheck solo lap and best lap, drift, cameras, settings, sound, shared link, lobby absence and rejoin. Stop any server started for tests.
 - For the combat-feel refinement, test each attack's directional impulse/reaction, recovery, boundary safety, impact strength, lost time, Shield/counter/protection, overlapping attacks, wreck/respawn and once-only local/remote application under latency and loss. Assess responsiveness, feedback clarity and fairness in competitive solo and mixed human/AI races; report genuine player feedback separately from deterministic technical checks. Recheck full course races and all eight power-ups under sustained load, and record frame-time tails and worst intervals as well as averages. Complete the gameplay acceptance gate in AGENTS.md before declaring V1 finished.
 

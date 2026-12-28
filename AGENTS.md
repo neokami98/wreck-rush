@@ -71,10 +71,9 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Combat hits also cost speed with a short jolt, camera shake and no loss of control; see [combat rules](docs/powerups.md). Catch-up adds up to 10% top speed at 150 m behind the leader, none within 25 m. Slow, Nitro and catch-up ride in the fast car state for remote prediction.
 
 ## Camera views
-- Three views cycled by the camera button or `C`: Far (default chase), Near (closer chase, road ahead stays visible), Driver (cockpit). Far and Near are unchanged from v0.3.
+- The camera button and `C` cycle Standard Chase (default, saved as `far`), Close Chase (`near`), Wide Chase (`wide`) and Driver (`driver`). Keep legacy selections. Chase cameras anticipate steering, follow part of the car translation and stay inside the rails.
 - Driver view: eye just behind the windscreen; a full-width dashboard runs along the bottom of the screen, the bonnet sits ahead in the player's car colour (accent stripes and glow nose), and a low, partly hidden steering wheel at bottom centre turns with steering. The speed readout sits on the right half of the dashboard (bottom around 70% width), clear of the wheel, road, bonnet centre and touch controls. Road ahead stays clear; steering, drift and fire buttons stay fully visible and usable.
-- A brief toast shows the view name when cycled with the button or `C`. The view can also be picked in Settings (Far / Near / Driver) and is remembered (localStorage).
-- Cameras have gentle shake on hits/boost and an FOV change with speed, boost and drift (chase `boostFovAdd` 7; driver keeps horizontal FOV constant across screen shapes).
+- Settings remembers the camera, Shake and Motion independently. Show the selected name briefly when cycling. Respect reduced motion by default. Shake off suppresses impact and boost camera impulses. Motion off holds a steady field of view and disables speed streaks and cockpit bob. Driver maintains horizontal framing across screen shapes.
 
 ## Speed streaks
 - Camera-space radial streaks near the screen edges only (outer band, top and sides), never across the road centre, the car, the bonnet or the dashboard/wheel.
@@ -148,7 +147,15 @@ Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values, comb
 - A separate mode with dedicated original arena map(s), distinct from lap racing. Initial approved design: compact combat arena, 3-minute timed round, points for damage plus a bonus per wreck, wrecked cars respawn, ample power-up opportunities, highest score wins. Reuse shared vehicle/combat logic where appropriate; keep arena map data and scoring rules separate from race rules.
 - Arena is a required part of the first finished V1, not a post-V1 extra. Final scoring values, arena layout, AI participation/behaviour, player and total racer limits for arena, tie-breaks, balance, UX and detailed acceptance gates need their own design and playtesting decisions before implementation. Do not start it during the AI racing round.
 
+## Combat and racing refinement (v0.6.3)
+
+- Preserve the v0.6.2 six-car architecture, time trial records, controls, track, damage, base speed, drift, boosts, catch-up and recovery timers. See [measurements and open checks](docs/reports/v0.6.3-codex.md).
+- Shared Car physics applies bounded attack velocity and slip. Steering remains live. Rail constraints include attack velocity and the optional two-component fast-state extension predicts it. Never replay a kick, confirmation or flash from a duplicate impact. Keep suspension and effects out of collision logic.
+- Check all four views at both phone sizes and desktop with effects on and off. Include simultaneous touches, both attack directions, protection, lateral prediction, cleanup, mixed-race results and sustained frame-time tails. A desktop playtest release leaves the physical-phone and gameplay gates open.
+
 ## Latest mobile playtest and gameplay acceptance
+
+Owner playtest of v0.6.2 over two phone races provisionally accepted the competitive AI foundation. Opponents fought for position and felt more natural. Speed sensation improved slightly, controls responded well, the camera felt natural and no obvious stutter was noticed in that short sample. Recovery needs more work. Combat still felt lightweight, especially the red Missile. Validate the physical impact, sound, sense of speed and ability to recover in actual races before accepting the experience.
 
 Owner playtest of v0.6.1 (reported Dec 29, 2026): pickups are easier to collect than the previous version. Boosting, drifting and catch-up provisionally feel fine; the appropriate speed, meaningful impact on progress, combat satisfaction and smoothness during intensive combat cannot be judged with sparse, non-competitive targets. Overall gameplay remains too simplistic and lacks immersion, meaningful competition and impactful physical reactions. This is feedback, not final acceptance or a claim that the technical checks failed. Physical-phone multiplayer under competitive load and sustained performance remain open.
 
@@ -163,7 +170,7 @@ A functional prototype, passing automated tests or polished screenshots are not 
 1. Driving and controls (built), multiplayer and room recovery (built), Round 1 combat v0.6.0 (built), Round 2 combat v0.6.1 (released on main). Owner mobile feedback is recorded above; competitive gameplay and sustained performance are not accepted yet.
 2. Before Round 3: independently investigate v0.6.1 performance (including the reported rare 183 ms frame interval), establish a representative baseline and resolve or account for material issues before expanding the grid.
 3. Round 3, v0.6.2: Codex competitive AI racing, adjustable/scalable total racer architecture and six-racer starting target, as specified above. Evaluate larger totals only with validated gameplay and performance evidence. Recheck shared combat, solo, multiplayer and all prior regressions. The performance gate and this implementation may be coordinated in a cohesive approved batch, but must retain distinct acceptance checkpoints.
-4. Combat feel refinement: evaluate competitive races and improve vehicle reaction and combat feedback per [combat plan](docs/powerups.md), without speculative global damage, speed or handling retuning. Targeted work may be grouped into Round 3 when scoped and approved; otherwise complete it before balancing the harder track.
+4. v0.6.3 combat and racing refinement covers all eight items, vehicle and camera response, original sound, recovery and performance per [combat plan](docs/powerups.md). Check impact satisfaction and competitive recovery on phones before balancing the harder track.
 5. Round 4, v0.7.0: Codex harder original racing track, full competitive gameplay review, four-human multiplayer testing, balancing and defect fixes. Tune actual race density, hit impact, speed, catch-up and tactics using evidence.
 6. V1 arena phase: implement and validate the approved arena battle mode before the final premium graphics pass. Detailed arena decisions, exact milestone/version and implementation scope must still be approved; do not begin during the AI/racing round.
 7. Round 5, premium graphics (previously planned v0.8.0): premium visual/audio presentation and graphics optimization for both racing and arena, including all approved goals in Style. Keep the existing milestone version numbers provisional where arena sequencing requires a decision; do not bump VERSION for documentation alone.
