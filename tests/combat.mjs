@@ -368,6 +368,28 @@ for (const kind of Object.keys(CONFIG.combat.reaction)) {
   assert.equal(c.bargeX, 0);
 }
 
+// Closed-loop recovery on the real course with the clean-lap controller.
+// Require half a second on line to distinguish recovery from overshoot.
+for (const kind of Object.keys(CONFIG.combat.reaction)) {
+  const c = carAt(10), cfg = CONFIG.combat[kind], pos = {};
+  c.speed = 36;
+  c.applyHit(cfg.slow, cfg.hold, cfg.protect);
+  c.reactToAttack(kind, Math.cos(c.yaw), -Math.sin(c.yaw));
+  let peak = 0, stable = 0, line = 0, pace = 0, rails = 0;
+  for (let i = 1; i <= 600; i++) {
+    track.sampleAt(c.s + 20, pos);
+    const error = c.yaw - Math.atan2(pos.x - c.x, pos.z - c.z);
+    c.step(dt, { steer: 3 * Math.atan2(Math.sin(error), Math.cos(error)) }, track);
+    peak = Math.max(peak, Math.abs(c.proj.lateral));
+    rails += c.wallContact;
+    stable = i > 12 && Math.abs(c.proj.lateral) < .5 ? stable + 1 : 0;
+    if (!line && stable >= 30) line = (i - 29) * dt;
+    if (!pace && c.speed >= 36 * .95) pace = i * dt;
+  }
+  assert.ok(line && pace && !c.wrecked, kind + ' must recover');
+  console.log(kind, 'line s, 95% speed s, peak m, rail ticks', line.toFixed(2), pace.toFixed(2), peak.toFixed(2), rails);
+}
+
 // Two heavy shots arrive on the same tick. Only one can move the victim.
 for (const shield of [false, true]) {
   const c = setup(10, 30), feedback = [];
