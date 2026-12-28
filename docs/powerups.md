@@ -63,7 +63,7 @@ Only `?testmode=1` enables the hidden practice range. Include a few slow targets
 2. **DeepSeek, v0.6.1** — Hit speed loss and jolt, 36 m/s top speed with a new track version, larger readable pickup icons, catch-up, Nitro, Repair, Bolts, Shockwave, Storm, all eight items on track, held-item and Nitro visibility, sounds and effects. Record measurements and check the shortcut still saves time.
 Before Round 3 independently profile the v0.6.1 baseline and investigate long frame intervals. Owner has playtested v0.6.1, but speed and meaningful combat balance remain unverified with passive targets.
 
-3. **Codex, v0.6.2** — Competitive computer drivers and scalable race grid using shared car and power-up logic. Review combat for bots. Initial six total racers; no unvalidated larger player-facing limits. Targeted combat-feel work may be combined in this batch where specifically scoped; otherwise complete the combat-feel refinement after competitive AI and before the harder-track balance phase.
+3. **Codex, v0.6.2** — Competitive computer drivers and scalable race grid using shared car and power-up logic. Review combat for bots. Initial six total racers with AI enabled. Online still needs two or more humans. Only the host owns AI cars and fires from their inventory. Use the shared race address count for attack IDs, mask and pair storage. See [Round 3 report](reports/v0.6.2-codex.md). No unvalidated larger player-facing limits. Targeted combat-feel work may be combined in this batch where specifically scoped; otherwise complete the combat-feel refinement after competitive AI and before the harder-track balance phase.
 4. **Codex, v0.7.0** — New harder original racing track, full review of all eight power-ups with four human players and competitive AI, balancing and defect fixes. Recheck lap times, shortcut balance, speed, combat impacts and catch-up on the new track.
 5. **Arena (required in V1)** — Finalize its separate design and version first; implement and validate before the final premium graphics pass. Keep lap racing and arena scoring separate while sharing vehicles and combat where appropriate.
 6. **Original Round 5 premium graphics (previously planned v0.8.0)** — Final visual/audio polish for racing and arena; preserve performance and lowest practical latency. The arena milestone/version must be confirmed before renumbering the established rounds.
@@ -72,7 +72,7 @@ Before Round 3 independently profile the v0.6.1 baseline and investigate long fr
 
 Run every applicable check for the current round.
 
-- Run `node tests/net-sim.mjs`, `node tests/join-retry.mjs` and `node tests/combat.mjs`. Cover each built power-up and counter, damage, speed loss, protection, contested pickup, full slots, wreck and respawn, mid-attack departure and rematch.
+- Run `node tests/net-sim.mjs`, `node tests/join-retry.mjs`, `node tests/combat.mjs` and `node tests/ai.mjs`. Cover each built power-up and counter, damage, speed loss, protection, contested pickup, full slots, wreck and respawn, mid-attack departure and rematch.
 - With 50, 150 and 300 ms delays and packet loss, compare final health on both peers. Measure remote-car position error while a car is slowed and while Nitro is active.
 - Measure seconds lost per hit type, clean lap time at the new top speed, and that the shortcut still saves time.
 - Test two players in a real browser. Fire both directions, see warnings and check console errors.
