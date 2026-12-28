@@ -72,6 +72,8 @@ export class Hud {
     this.elMpNote = $('mp-note');
     this.elNetStats = $('net-stats');
     this.elNetToggle = $('net-toggle');
+    this.elShake = $('shake-toggle');
+    this.elMotion = $('motion-toggle');
     this.elCountdown = $('countdown');
     this.elMenuMsg = $('menu-msg');
     this.elNick = $('nickname-input');
@@ -157,6 +159,8 @@ export class Hud {
     tap(document.getElementById('pause-settings-btn'), () => this.cb.onOpenSettings && this.cb.onOpenSettings());
     tap(document.getElementById('settings-close-btn'), () => this.cb.onCloseSettings && this.cb.onCloseSettings());
     tap(this.elNetToggle, () => this.cb.onNetStats());
+    tap(this.elShake, () => this.cb.onMotion('shake'));
+    tap(this.elMotion, () => this.cb.onMotion('motion'));
     const wireSlider = (el, labelEl, cb) => {
       if (!el) return;
       el.addEventListener('input', () => {
@@ -844,10 +848,19 @@ export class Hud {
     this._setVolumeLabel(this.elSfxVolVal, s);
   }
 
+  _toggle(button, enabled) {
+    button.classList.toggle('selected', enabled);
+    button.setAttribute('aria-pressed', String(enabled));
+    button.textContent = enabled ? 'ON' : 'OFF';
+  }
+
+  setMotion(shake, motion) {
+    this._toggle(this.elShake, shake);
+    this._toggle(this.elMotion, motion);
+  }
+
   setNetStats(enabled) {
-    this.elNetToggle.classList.toggle('selected', enabled);
-    this.elNetToggle.setAttribute('aria-pressed', String(enabled));
-    this.elNetToggle.textContent = enabled ? 'ON' : 'OFF';
+    this._toggle(this.elNetToggle, enabled);
     if (!enabled) this.elNetStats.textContent = '';
   }
 
@@ -878,7 +891,7 @@ export class Hud {
   }
 
   setCameraView(name) {
-    const label = name === 'near' ? 'Near' : name === 'driver' ? 'Driver' : 'Far';
+    const label = CONFIG.camera.views[name].label;
     if (this.elCamera) {
       this.elCamera.setAttribute('aria-label', 'Camera view: ' + label);
       this.elCamera.title = 'Camera: ' + label + ' (C)';

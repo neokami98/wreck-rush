@@ -248,10 +248,11 @@ export class CombatView {
     const now = game.now, car = game.local.pose;
     this._effects(now);
     const limit = C.drawDistance * C.drawDistance;
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
     for (let i = 0; i < this.spots.length; i++) {
       const icon = this.spots[i], p = game.pickups[i];
       const dx = p.x - car.x, dz = p.z - car.z;
-      const along = dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw);
+      const along = dx * fx + dz * fz;
       const visible = p.ready <= now && dx * dx + dz * dz < limit && along > -1;
       if (visible !== icon.visible || this.refresh) {
         this._put(this.rings, i, p.x, .075, p.z, -Math.PI / 2, 0, visible ? this.ringScale : 0);

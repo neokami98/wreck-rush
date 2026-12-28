@@ -1797,8 +1797,11 @@ export class Renderer {
     this.cam = {
       yaw: 0, pos: new THREE.Vector3(), look: new THREE.Vector3(),
       fov: cc.fov, orbit: 0, posInit: false, lookInit: false,
+      road: {}, prevX: 0, prevZ: 0,
     };
     this.shake = 0;
+    this.kickSide = 0;
+    this.shakeEnabled = this.motionEnabled = true;
     this.acc = { puff: 0, spark: 0, boost: 0, wall: 0, smoke: 0, flip: 0 };
 
     this.resize(window.innerWidth || 800, window.innerHeight || 600);
@@ -2035,9 +2038,12 @@ export class Renderer {
       const dx = st.x - pose.x, dz = st.z - pose.z;
       const along = dx * Math.sin(pose.yaw) + dz * Math.cos(pose.yaw);
       const across = dx * Math.cos(pose.yaw) - dz * Math.sin(pose.yaw);
-      const obstructs = this.view !== 'driver' && along < -1 && Math.abs(across) < 1.8;
-      rig.tag.visible = along > 0;
       const eye = this.camera.position;
+      const ex = eye.x - pose.x, ez = eye.z - pose.z;
+      const fraction = (dx * ex + dz * ez) / Math.max(.01, ex * ex + ez * ez);
+      const obstructs = this.view === 'driver' ? along < 2.2 && Math.abs(across) < 1.3
+        : along < -1 && fraction > 0 && fraction < 1.24 && Math.hypot(dx - fraction * ex, dz - fraction * ez) < 1.8;
+      rig.tag.visible = along > 0 && !obstructs;
       const size = Math.min(3.1, Math.hypot(st.x - eye.x, st.z - eye.z) * 0.24);
       rig.tag.scale.set(size, size / 4, 1);
       rig.car.root.visible = !obstructs && !(st.protected && ((Math.floor(now / 100) & 1) === 1));
@@ -2161,7 +2167,8 @@ export class Renderer {
   enterRace(pose) {
     this.mode = 'race';
     const cam = this.cam;
-    cam.yaw = this.view === 'driver' ? pose.yaw : pose.yaw - (pose.slipAngle || 0) * 0.42;
+    cam.yaw = this.view === 'driver' ? pose.yaw : pose.yaw - (pose.slipAngle || 0) * CONFIG.camera.driftFollow;
+    this.kickSide = 0;
     cam.posInit = false;
     cam.lookInit = false;
     const viewCfg = CONFIG.camera.views[this.view];
@@ -2245,22 +2252,24 @@ export class Renderer {
     const speedAbs = Math.abs(pose.speed);
     const sr = clamp(speedAbs / CONFIG.car.topSpeed, 0, 1.35);
 
-    const targetYaw = pose.yaw - (pose.slipAngle || 0) * 0.42;
+    const targetYaw = pose.yaw - (pose.slipAngle || 0) * cc.driftFollow;
     if (!cam.posInit) cam.yaw = targetYaw;
     else cam.yaw += angleDelta(cam.yaw, targetYaw) * (dt > 0 ? 1 - Math.exp(-7 * dt) : 1);
 
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
     const reverse = pose.speed < -0.2;
-    const dist = view.distance + (reverse ? cc.reverseDistanceAdd : 0) + 0.3 * Math.min(sr, 1);
+    const load = this.motionEnabled ? clamp((pose.longAccel || 0) / CONFIG.car.accel, -1, 1) : 0;
+    const dist = view.distance + (reverse ? cc.reverseDistanceAdd : 0) + .35 * load;
     const height = view.height + 0.12 * Math.min(sr, 1);
     const px = pose.x - fx * dist;
     const py = CAR_Y + height;
     const pz = pose.z - fz * dist;
 
     const la = view.lookAhead * (0.3 + 0.7 * Math.min(sr, 1));
-    const lx = pose.x + fx * la;
+    const lead = reverse ? 0 : -pose.steer * Math.min(sr, 1) * cc.cornerLead * la;
+    const lx = pose.x + fx * la + fz * lead;
     const ly = CAR_Y + view.lookHeight;
-    const lz = pose.z + fz * la;
+    const lz = pose.z + fz * la - fx * lead;
 
     if (!cam.posInit) {
       cam.pos.set(px, py, pz);
@@ -2270,6 +2279,11 @@ export class Renderer {
     } else {
       const kp = 1 - Math.exp(-cc.posStiffness * dt);
       const kl = 1 - Math.exp(-cc.lookStiffness * dt);
+      // Carry part of the translation before smoothing. The subject no
+      // longer shrinks away from the camera as speed rises.
+      const dx = (pose.x - cam.prevX) * cc.followShare, dz = (pose.z - cam.prevZ) * cc.followShare;
+      cam.pos.x += dx; cam.pos.z += dz;
+      cam.look.x += dx; cam.look.z += dz;
       cam.pos.x += (px - cam.pos.x) * kp;
       cam.pos.y += (py - cam.pos.y) * kp;
       cam.pos.z += (pz - cam.pos.z) * kp;
@@ -2278,18 +2292,27 @@ export class Renderer {
       cam.look.z += (lz - cam.look.z) * kl;
     }
 
-    const fovTarget = clamp(
+    cam.prevX = pose.x; cam.prevZ = pose.z;
+    const road = this.track.projectInto(cam.pos.x, cam.pos.z, cam.road);
+    const over = Math.abs(road.lateral) - road.halfWidth + cc.railInset;
+    if (over > 0) {
+      cam.pos.x -= road.nx * over * Math.sign(road.lateral);
+      cam.pos.z -= road.nz * over * Math.sign(road.lateral);
+    }
+    const burst = pose.nitro ? cc.boostFovAdd + cc.nitroFov : pose.boosting ? cc.boostFovAdd : 0;
+    const fovTarget = !this.motionEnabled ? (view.fov + view.fovMax) / 2 : clamp(
       view.fov + (view.fovMax - view.fov) * Math.pow(Math.min(sr, 1), 1.35)
-        + (pose.boosting ? cc.boostFovAdd : 0) + (pose.drifting ? cc.driftFovAdd : 0),
-      view.fov, view.fovMax + cc.boostFovAdd
+        + burst + (pose.drifting ? cc.driftFovAdd : 0) + load * cc.loadFov,
+      view.fov, view.fovMax + cc.boostFovAdd + cc.nitroFov
     );
     cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-cc.fovStiffness * dt));
 
-    const sh = this.shake;
+    const sh = this.shakeEnabled ? this.shake : 0;
+    const side = this.shakeEnabled ? this.kickSide : 0;
     this.camera.position.set(
-      cam.pos.x + Math.sin(this.time * 61.3) * sh,
+      cam.pos.x + Math.sin(this.time * 61.3) * sh + fz * side,
       cam.pos.y + Math.sin(this.time * 47.7) * sh * 0.6,
-      cam.pos.z + Math.cos(this.time * 53.1) * sh
+      cam.pos.z + Math.cos(this.time * 53.1) * sh - fx * side
     );
     this.camera.lookAt(cam.look.x, cam.look.y + Math.sin(this.time * 71) * sh * 0.35, cam.look.z);
     if (Math.abs(this.camera.fov - cam.fov) > 0.01) {
@@ -2313,7 +2336,7 @@ export class Renderer {
     else cam.yaw += angleDelta(cam.yaw, targetYaw) * (dt > 0 ? 1 - Math.exp(-v.yawFollow * dt) : 1);
 
     const fx = Math.sin(pose.yaw), fz = Math.cos(pose.yaw);
-    const bob = 0.004 * Math.sin(this.time * 24) * clamp(sr - 0.3, 0, 1);
+    const bob = this.motionEnabled ? 0.004 * Math.sin(this.time * 24) * clamp(sr - 0.3, 0, 1) : 0;
     const px = pose.x + fx * v.eyeZ;
     const py = CAR_Y + v.eyeY + bob;
     const pz = pose.z + fz * v.eyeZ;
@@ -2323,7 +2346,7 @@ export class Renderer {
     const lx = Math.sin(cam.yaw), lz = Math.cos(cam.yaw);
     cam.look.set(px + lx * v.lookAhead, CAR_Y + v.eyeY - v.lookDrop + bob, pz + lz * v.lookAhead);
 
-    const hHalf = Math.tan((v.hFov * Math.PI) / 360)
+    const hHalf = !this.motionEnabled ? Math.tan((v.hFov * Math.PI) / 360) : Math.tan((v.hFov * Math.PI) / 360)
       + Math.tan((v.hFovSpeedAdd * Math.PI) / 360) * Math.min(sr, 1)
       + (pose.boosting ? Math.tan((v.boostFovAdd * Math.PI) / 360) : 0)
       + (pose.drifting ? Math.tan((v.driftFovAdd * Math.PI) / 360) : 0);
@@ -2331,7 +2354,7 @@ export class Renderer {
     const fovTarget = clamp((2 * Math.atan(hHalf / aspect) * 180) / Math.PI, 40, 104);
     cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-v.fovStiffness * dt));
 
-    const sh = Math.min(this.shake * v.shakeScale, v.shakeMax);
+    const sh = this.shakeEnabled ? Math.min(this.shake * v.shakeScale, v.shakeMax) : 0;
     this.camera.position.set(
       cam.pos.x + Math.sin(this.time * 61.3) * sh,
       cam.pos.y + Math.sin(this.time * 47.7) * sh * 0.6,
@@ -2351,7 +2374,7 @@ export class Renderer {
   _updateSpeedStreaks(dt, pose) {
     const fx = this.streaks;
     const sf = CONFIG.speedFx;
-    if (this.lowFx) {
+    if (this.lowFx || !this.motionEnabled) {
       fx.normal = 0;
       fx.boost = 0;
       fx.mesh.visible = false;
@@ -2614,6 +2637,7 @@ export class Renderer {
     this.mode = mode;
     this.placeCar(pose, dt);
 
+    this.kickSide *= Math.exp(-CONFIG.camera.sideDecay * dt);
     if (this.shake > 0.0005) this.shake *= Math.exp(-CONFIG.camera.shakeDecay * dt);
     else this.shake = 0;
 

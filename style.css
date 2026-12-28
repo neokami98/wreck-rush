@@ -694,6 +694,11 @@ body.playing:not(.paused) #combat-controls button { pointer-events: auto; }
   transition: color 0.1s linear, border-color 0.1s linear, background 0.1s linear, transform 0.06s ease;
 }
 
+#camera-options .seg-btn {
+  padding-inline: 4px;
+  letter-spacing: .04em;
+}
+
 .seg-btn.selected {
   color: var(--ink);
   border-color: rgba(25, 244, 255, 0.6);

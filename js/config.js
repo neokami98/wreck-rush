@@ -62,23 +62,31 @@ export const CONFIG = {
     driftFovAdd: 1.5,
     near: 0.3,
     far: 1600,
-    viewOrder: ['far', 'near', 'driver'],
+    // Keep the persisted Far and Near keys for Standard and Close.
+    viewOrder: ['far', 'near', 'wide', 'driver'],
+    followShare: .62, cornerLead: .19, driftFollow: .48, railInset: .8,
+    loadFov: 2.2, nitroFov: 2, sideDecay: 9,
     views: {
       // Current chase view.
       far: {
         distance: 6.6, height: 2.8, lookAhead: 4.2, lookHeight: 1.05,
-        fov: 62, fovMax: 90,
+        label: 'Standard Chase', fov: 62, fovMax: 78,
       },
       // Clearly closer chase view; the car sits lower and the road ahead stays open.
       near: {
-        distance: 4.15, height: 1.95, lookAhead: 5.4, lookHeight: 0.95,
-        fov: 64, fovMax: 88,
+        distance: 5.05, height: 2.05, lookAhead: 5.4, lookHeight: .76,
+        label: 'Close Chase', fov: 64, fovMax: 76,
+      },
+      wide: {
+        distance: 9.4, height: 4.1, lookAhead: 5.8, lookHeight: 1.15,
+        label: 'Wide Chase', fov: 68, fovMax: 84,
       },
       // Behind the steering wheel. Offsets are in car space (metres):
       // full-width dashboard along the bottom, bonnet ahead, low wheel.
       // Horizontal FOV is kept constant across screen shapes so the cockpit
       // layout stays stable and clear of the touch controls.
       driver: {
+        label: 'Driver',
         eyeY: 1.33, eyeZ: -0.58, lookAhead: 14, lookDrop: 0.4,
         hFov: 96, hFovSpeedAdd: 8, boostFovAdd: 6.5, driftFovAdd: 1,
         yawFollow: 18, fovStiffness: 3.5, shakeScale: 0.28, shakeMax: 0.045,
@@ -351,6 +359,8 @@ export const CONFIG = {
     bestLapPrefix: 'wr_best_lap_', // + map id + '_v' + map trackVersion
     carColorKey: 'wr_car_color_v1',
     cameraViewKey: 'wr_camera_view_v1',
+    shakeKey: 'wr_shake_v1',
+    motionKey: 'wr_motion_v1',
     musicVolKey: 'wr_music_vol_v1',
     sfxVolKey: 'wr_sfx_vol_v1',
     graphicsKey: 'wr_graphics_v1',

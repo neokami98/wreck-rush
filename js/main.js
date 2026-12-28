@@ -132,6 +132,12 @@ function boot() {
     onMusicVolume: (v) => setMusicVolume(v),
     onSfxVolume: (v) => setSoundVolume(v),
     onCameraSelect: (name) => selectCameraView(name),
+    onMotion: (key) => {
+      const prop = key + 'Enabled';
+      renderer[prop] = !renderer[prop];
+      writeRaw(CONFIG.storage[key + 'Key'], renderer[prop] ? '1' : '0');
+      hud.setMotion(renderer.shakeEnabled, renderer.motionEnabled);
+    },
     onNetStats: () => {
       netStats = !netStats;
       hud.setNetStats(netStats);
@@ -260,7 +266,11 @@ function boot() {
     active: false, speed: 0, boosting: false, drifting: false, slip: 0, scrape: false,
   };
 
-  // ---- camera view (Far / Near / Driver), remembered between visits
+  // ---- camera view and comfort settings, remembered between visits
+  const motionDefault = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  renderer.shakeEnabled = readBool(CONFIG.storage.shakeKey, motionDefault);
+  renderer.motionEnabled = readBool(CONFIG.storage.motionKey, motionDefault);
+  hud.setMotion(renderer.shakeEnabled, renderer.motionEnabled);
   const viewOrder = CONFIG.camera.viewOrder;
   const savedView = readString(CONFIG.storage.cameraViewKey);
   let cameraView = viewOrder.indexOf(savedView) >= 0 ? savedView : 'far';
@@ -275,7 +285,7 @@ function boot() {
     renderer.setCameraView(cameraView);
     hud.setCameraView(cameraView);
     syncCameraBody();
-    if (announce) hud.toast(cameraView.toUpperCase() + ' VIEW', false);
+    if (announce) hud.toast(CONFIG.camera.views[cameraView].label.toUpperCase(), false);
   }
 
   function cycleCameraView() {

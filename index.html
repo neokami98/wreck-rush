@@ -48,7 +48,7 @@
       <canvas id="minimap" width="300" height="230" aria-hidden="true"></canvas>
       <div class="hud-meta">
         <span id="hud-version">v0.6.2</span>
-        <button id="camera-btn" class="icon-btn" type="button" aria-label="Camera view: Far" title="Camera view (C)">
+        <button id="camera-btn" class="icon-btn" type="button" aria-label="Camera view: Standard Chase" title="Camera view (C)">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2.5 12s3.6-6.2 9.5-6.2S21.5 12 21.5 12s-3.6 6.2-9.5 6.2S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>
         </button>
         <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause" title="Pause (Esc)">
@@ -256,8 +256,9 @@
       <div class="setting-row">
         <span class="setting-label">CAMERA</span>
         <div id="camera-options" class="seg-group" role="group" aria-label="Camera view">
-          <button class="seg-btn" type="button" data-camera="far" aria-pressed="true">FAR</button>
-          <button class="seg-btn" type="button" data-camera="near" aria-pressed="false">NEAR</button>
+          <button class="seg-btn" type="button" data-camera="near" aria-pressed="false">CLOSE</button>
+          <button class="seg-btn" type="button" data-camera="far" aria-pressed="true">STANDARD</button>
+          <button class="seg-btn" type="button" data-camera="wide" aria-pressed="false">WIDE</button>
           <button class="seg-btn" type="button" data-camera="driver" aria-pressed="false">DRIVER</button>
         </div>
       </div>
@@ -267,6 +268,12 @@
           <button class="seg-btn" type="button" data-graphics="high" aria-pressed="true">HIGH</button>
           <button class="seg-btn" type="button" data-graphics="low" aria-pressed="false">LOW</button>
         </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">SHAKE</span>
+        <button id="shake-toggle" class="seg-btn" type="button" aria-label="Camera shake" aria-pressed="true">ON</button>
+        <span class="setting-label">MOTION</span>
+        <button id="motion-toggle" class="seg-btn" type="button" aria-label="Motion effects" aria-pressed="true">ON</button>
       </div>
       <div class="setting-row">
         <span class="setting-label">NET STATS</span>
