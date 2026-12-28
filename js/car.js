@@ -49,6 +49,13 @@ export class Car {
     this.drifting = false;
     this.driftTime = 0;
     this.boostTime = 0;
+    this.nitroTime = 0;       // active Nitro burst (overrides drift boost cap)
+    this.slowShare = 0;       // active hit slowdown share
+    this.slowTime = 0;        // remaining slowed speed-cap hold
+    this.catchUpShare = 0;    // extra base-top-speed share from catch-up
+    this.attackProtect = 0;   // 1.5 s post-Missile/Mine/Storm attack protection
+    this.bargeX = 0;          // Shockwave shove velocity
+    this.bargeZ = 0;
     this.braking = false;
     this.coasting = false;
     this.reverseHeld = false;
@@ -113,6 +120,10 @@ export class Car {
     this.drifting = false;
     this.driftTime = 0;
     this.boostTime = 0;
+    this.nitroTime = 0;
+    this.slowShare = 0;
+    this.slowTime = 0;
+    this.catchUpShare = 0;
     this.braking = false;
     this.coasting = false;
     this.reverseHeld = false;
@@ -137,6 +148,7 @@ export class Car {
     this.wrecked = false;
     this.respawnTimer = 0;
     this.protectTimer = 0;
+    this.attackProtect = 0;
   }
 
   // Applies damage to this car (wrecking it at 0). Returns health removed.
@@ -153,6 +165,12 @@ export class Car {
       this.vx = 0;
       this.vz = 0;
       this.boostTime = 0;
+      this.nitroTime = 0;
+      this.slowShare = 0;
+      this.slowTime = 0;
+      this.attackProtect = 0;
+      this.bargeX = 0;
+      this.bargeZ = 0;
       this.drifting = false;
       this.driftTime = 0;
       this.slipAngle = 0;
@@ -160,6 +178,53 @@ export class Car {
       this.wallContact = 0;
     }
     return dealt;
+  }
+
+  // Restore health up to the maximum (Repair). Returns health restored.
+  repair(amount = CONFIG.combat.repair.heal, H = CONFIG.multiplayer.health) {
+    if (this.wrecked || !(amount > 0)) return 0;
+    const before = this.health;
+    this.health = Math.min(H.max, this.health + amount);
+    return this.health - before;
+  }
+
+  // Start (or refresh) a Nitro burst. Bursts replace, never add.
+  applyNitro(seconds = CONFIG.combat.nitro.time) {
+    if (this.wrecked) return false;
+    this.nitroTime = Math.max(this.nitroTime, seconds);
+    return true;
+  }
+
+  // Combat hit speed loss: cut speed now, cancel bursts, hold a reduced cap.
+  // attackProtect > 0 grants post-hit protection from attacks (not bumps).
+  applyHit(share, hold = CONFIG.combat.hitHold, protect = 0) {
+    if (this.wrecked || !(share > 0)) return 0;
+    this.boostTime = 0;
+    this.nitroTime = 0;
+    const before = this.speed;
+    this.speed *= Math.max(0, 1 - share);
+    if (this.slowTime > 0) {
+      this.slowShare = Math.max(this.slowShare, share);
+      this.slowTime = Math.max(this.slowTime, hold);
+    } else {
+      this.slowShare = share;
+      this.slowTime = hold;
+    }
+    if (protect > 0) this.attackProtect = Math.max(this.attackProtect, protect);
+    return Math.abs(before) - Math.abs(this.speed);
+  }
+
+  // Push the car away from an explosion. Walls still clamp and cancel it.
+  applyShove(nx, nz, speed = CONFIG.combat.shockwave.shoveSpeed) {
+    if (this.wrecked) return;
+    this.bargeX += nx * speed;
+    this.bargeZ += nz * speed;
+    const mag = Math.hypot(this.bargeX, this.bargeZ);
+    if (mag > speed * 1.5) {
+      const k = (speed * 1.5) / mag;
+      this.bargeX *= k;
+      this.bargeZ *= k;
+    }
   }
 
   // Ticks protection and respawn timers. Returns 'respawned' on the step the
@@ -187,6 +252,7 @@ export class Car {
     this.kickX = this.kickZ = 0;
     this.pendingX = this.pendingZ = this.pendingSpeed = this.kickTime = 0;
     this.railRecovery = 0;
+    this.bargeX = this.bargeZ = 0;
   }
 
   // Keep body motion separate from tyre grip so steering stays responsive.
@@ -242,6 +308,13 @@ export class Car {
     this.prevYaw = this.yaw;
     this.prevS = this.s;
 
+    // Hit timers tick on the fixed step so prediction matches live play.
+    if (this.slowTime > 0) {
+      this.slowTime = Math.max(0, this.slowTime - dt);
+      if (this.slowTime === 0) this.slowShare = 0;
+    }
+    if (this.attackProtect > 0) this.attackProtect = Math.max(0, this.attackProtect - dt);
+
     // 1. Smooth steering toward the target.
     const target = clamp(input.steer || 0, -1, 1);
     const dSteer = target - this.steer;
@@ -273,7 +346,14 @@ export class Car {
       }
     }
     const boosting = this.boostTime > 0;
-    const cap = P.topSpeed + (boosting ? P.driftBoostSpeed : 0);
+    const nitro = this.nitroTime > 0;
+    const top = P.topSpeed * (1 + (this.catchUpShare || 0));
+    // Bursts do not stack: the faster burst sets the cap. Hit slowdown
+    // scales whichever cap is active, then fades after its hold.
+    let cap = top;
+    if (boosting) cap = top + P.driftBoostSpeed;
+    if (nitro) cap = Math.max(cap, top + CONFIG.combat.nitro.speed);
+    cap *= Math.max(0, 1 - (this.slowShare || 0));
 
     // 3. Longitudinal acceleration.
     let accel = 0;
@@ -322,8 +402,10 @@ export class Car {
         if (this.drifting) {
           const drag = P.driftDrag * clamp(Math.abs(slipBefore) / P.driftFullSlip, 0, 1);
           a = a * P.driftThrottle - drag;
-        } else if (boosting) {
-          a += P.driftBoostAccel;
+        } else {
+          let burst = boosting ? P.driftBoostAccel : 0;
+          if (nitro) burst = Math.max(burst, CONFIG.combat.nitro.accel);
+          a += burst;
         }
         accel = a;
       } else {
@@ -345,6 +427,8 @@ export class Car {
     if (boosting && !this.drifting) {
       this.boostTime = Math.max(0, this.boostTime - dt);
     }
+    // Nitro always runs its 2 s burst.
+    if (this.nitroTime > 0) this.nitroTime = Math.max(0, this.nitroTime - dt);
 
     // 4. Steering rotates the nose. Positive input = right; right turns
     //    decrease yaw in this coordinate convention.
@@ -394,8 +478,15 @@ export class Car {
     this.speed = speed;
     let vx = speed * Math.sin(this.travel);
     let vz = speed * Math.cos(this.travel);
-    this.x += (vx + this.kickX) * dt;
-    this.z += (vz + this.kickZ) * dt;
+    const bgx = this.bargeX, bgz = this.bargeZ;
+    this.x += (vx + this.kickX + bgx) * dt;
+    this.z += (vz + this.kickZ + bgz) * dt;
+    if (bgx || bgz) {
+      const decay = Math.exp(-P.bargeDecay * dt);
+      this.bargeX *= decay;
+      this.bargeZ *= decay;
+      if (Math.abs(this.bargeX) + Math.abs(this.bargeZ) < 0.05) this.bargeX = this.bargeZ = 0;
+    }
 
     // 7. Walls: clamp to the road and slide along the barrier.
     const proj = this.proj;
@@ -421,6 +512,11 @@ export class Car {
       oz /= ol;
       this.x = proj.cx + ox * limit;
       this.z = proj.cz + oz * limit;
+      const bOut = this.bargeX * ox + this.bargeZ * oz;
+      if (bOut > 0) {
+        this.bargeX -= ox * bOut;
+        this.bargeZ -= oz * bOut;
+      }
 
       // Inward normal (points back into the road).
       const wX = -ox;
@@ -528,7 +624,13 @@ export class Car {
     out.drifting = this.drifting;
     out.driftTime = this.driftTime;
     out.boostTime = this.boostTime;
-    out.boosting = this.boostTime > 0;
+    out.nitroTime = this.nitroTime;
+    out.boosting = this.boostTime > 0 || this.nitroTime > 0;
+    out.nitro = this.nitroTime > 0;
+    out.slowShare = this.slowShare;
+    out.slowTime = this.slowTime;
+    out.catchUpShare = this.catchUpShare;
+    out.attackProtect = this.attackProtect;
     out.braking = this.braking;
     out.slip = this.slipSpeed;
     out.slipAngle = this.slipAngle;
