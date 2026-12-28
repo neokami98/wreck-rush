@@ -662,6 +662,8 @@ export class Car {
     out.slowTime = this.slowTime;
     out.catchUpShare = this.catchUpShare;
     out.attackProtect = this.attackProtect;
+    out.bargeX = this.bargeX;
+    out.bargeZ = this.bargeZ;
     out.braking = this.braking;
     out.slip = this.slipSpeed;
     out.slipAngle = this.slipAngle;

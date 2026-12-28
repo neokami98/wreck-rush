@@ -216,11 +216,22 @@ function boot() {
   });
   hud.setAudioVolumes(audio.musicVolume, audio.soundVolume);
 
-  combat.cue = (kind, x, z, num) => {
+  combat.cue = (kind, x, z, num, attack, back) => {
     const local = num === combat.self;
-    if (local || Math.hypot(car.x - x, car.z - z) < CONFIG.combat.soundRange) audio.onCombat(kind);
-    if (kind === 'warning' && !document.hidden) navigator.vibrate?.(CONFIG.combat.vibrationMs);
-    if (kind === 'impact' || kind === 'block') renderer.combatView.impact(x, z, kind === 'block', local);
+    const cfg = CONFIG.combat, weapon = attack?.kind;
+    const distance = Math.hypot(car.x - x, car.z - z);
+    const level = local ? 1 : .58 * (1 - distance / cfg.soundRange);
+    if (level > 0) audio.onCombat(kind, weapon, level);
+    if (local) {
+      hud.feedback(kind, weapon);
+      const buzz = kind === 'warning' ? cfg.vibrationMs : kind === 'impact' ? cfg.reaction[weapon]?.buzz
+        : kind === 'block' ? cfg.fx.blockBuzz : kind === 'missile' ? cfg.fx.launchBuzz : 0;
+      if (buzz && !document.hidden) navigator.vibrate?.(buzz);
+    }
+    if (distance > cfg.drawDistance) return;
+    if (kind === 'impact' || kind === 'block') {
+      renderer.combatView.impact(x, z, kind === 'block', local, attack, num);
+    } else if (!attack) renderer.combatView.launch(kind, x, z, num, back);
   };
 
   function setCombat(enabled, session = null) {
@@ -1315,6 +1326,8 @@ function boot() {
       a.active = false;
     }
     a.speed = pose.speed;
+    a.accel = pose.longAccel;
+    a.skid = Math.hypot(car.bargeX, car.bargeZ);
     a.boosting = !!pose.boosting;
     a.drifting = !!pose.drifting;
     a.slip = pose.slipAngle || 0;

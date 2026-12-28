@@ -1505,6 +1505,11 @@ function buildCar(tex) {
   hubCap.position.set(0, 0, 0.025);
   wheelSpin.add(hubCap);
 
+  // A separate suspension transform keeps transient recoil out of the
+  // smoothed steering/acceleration pose and the collision footprint.
+  const suspension = new THREE.Group();
+  root.add(suspension);
+  suspension.add(body);
   const exterior = [body, shadow, underglow];
   for (const w of wheels) exterior.push(w.pivot);
 
@@ -1512,7 +1517,7 @@ function buildCar(tex) {
     root, body, wheels, bodyMat, accentMat, darkMat, glassMat, rimMat, glowMat, headMat, tailMat,
     tail, flameMat, flames, exhaustGlows, underglowMat, spinAngle: 0, boostVisible: false,
     flameBase: 0x14f1ff, flameNitro: false,
-    cockpit, wheelSpin, exterior, driverWheel: 0,
+    cockpit, wheelSpin, exterior, suspension, driverWheel: 0,
   };
 }
 
@@ -1946,6 +1951,7 @@ export class Renderer {
     if (game && !this.combatView) this.combatView = new CombatView(this, game);
     if (!this.combatView) return;
     this.combatView.game = game;
+    this.combatView.reset();
     this.combatView.group.visible = !!game;
     this.combatView.refresh = true;
   }
@@ -2448,10 +2454,11 @@ export class Renderer {
     const fxK = this.lowFx ? 0.3 : 1; // low graphics: far fewer particles
 
     // Drift smoke and sparks from the rear wheels (no smoke on Low graphics).
-    if (pose.drifting && speedAbs > 8 && !this.lowFx) {
+    const skid = Math.hypot(pose.bargeX || 0, pose.bargeZ || 0);
+    if ((pose.drifting || skid > 3) && speedAbs > 8 && !this.lowFx) {
       const slip = Math.abs(pose.slipAngle || 0);
       const boosted = !!pose.boosting;
-      acc.puff += dt * (9 + 18 * clamp(slip / 0.5, 0, 1));
+      acc.puff += dt * (9 + 18 * clamp(slip / 0.5 + skid / 12, 0, 1));
       while (acc.puff >= 1) {
         acc.puff -= 1;
         acc.flip ^= 1;

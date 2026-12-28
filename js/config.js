@@ -107,6 +107,7 @@ export const CONFIG = {
     engineGainIdle: 0.02,
     engineGainMax: 0.05,     // v0.3 was 0.1
     driftGain: 0.075,        // v0.3 was 0.15
+    windGain: .058, engineLoadHz: 14, skidGain: .066,
     scrapeGain: 0.06,        // v0.3 was 0.12
     boostGain: 0.24,
     hitGain: 0.22,
@@ -133,6 +134,10 @@ export const CONFIG = {
       storm:     { kick: 4, transfer: 3, slip: .08, lift: .04, pitch: .06, roll: .09, shake: .065, buzz: 38 },
     },
     minGlance: .46, maxSlip: .62, rearTransfer: .32,
+    fx: {
+      bursts: 22, shards: 7, duration: .46, suspension: .56, message: .85,
+      blockBuzz: 28, launchBuzz: 20, sparkCount: 26, lowShare: .3,
+    },
     poolSize: 96, reportGrace: 1.5,
     nitro: { time: 2, speed: 17, accel: 16 },
     repair: { heal: 50 },

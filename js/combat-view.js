@@ -82,28 +82,154 @@ export class CombatView {
     });
     this.mines = batch(this.group, new THREE.CylinderGeometry(.56, .88, .38, 8), 0xff761f, C.poolSize);
     this.pulses = batch(this.group, new THREE.RingGeometry(.78, 1, 20), 0xffed7b, C.poolSize);
-    this.rockets = batch(this.group, new THREE.ConeGeometry(.32, 1.55, 7).rotateX(Math.PI / 2), 0xffecf1, C.poolSize);
-    this.trails = batch(this.group, new THREE.ConeGeometry(.29, 4, 6).rotateX(-Math.PI / 2).translate(0, 0, -2.6),
-      0xff205c, C.poolSize, .9);
+    this.rockets = batch(this.group, new THREE.OctahedronGeometry(1).scale(.43, .43, 1.45), 0xfff5db, C.poolSize);
+    this.trails = batch(this.group, new THREE.ConeGeometry(.5, 8, 8).rotateX(-Math.PI / 2).translate(0, 0, -4.25),
+      0xff1147, C.poolSize, .86);
+    this.coils = batch(this.group, new THREE.TorusGeometry(.64, .078, 4, 12), 0xff4671, C.poolSize * 3);
+    this.halos = batch(this.group, new THREE.PlaneGeometry(1, 1), 0xff1749, C.poolSize * 2, .9);
+    this.halos.material.map = renderer.tex.dot;
+    this.halos.material.blending = THREE.AdditiveBlending;
     this.bolts = batch(this.group, new THREE.ConeGeometry(.17, 1.3, 6).rotateX(Math.PI / 2), 0xfff06a, C.poolSize);
     this.boltTrails = batch(this.group, new THREE.ConeGeometry(.14, 3.2, 5).rotateX(-Math.PI / 2).translate(0, 0, -2),
       0xffc933, C.poolSize, .85);
-    this.shockRings = batch(this.group, new THREE.RingGeometry(.9, 1, 32), 0xd9b8ff, C.poolSize, .9);
+    this.shockRings = batch(this.group, new THREE.RingGeometry(.94, 1, 32), 0xd9b8ff, C.poolSize * 2, .85);
     const stormCount = (C.storm && C.storm.poolSize) || 12;
     this.stormFills = batch(this.group, new THREE.CircleGeometry(1, 24), 0x8f7bff, stormCount, .26);
     this.stormRings = batch(this.group, new THREE.RingGeometry(.86, 1, 28), 0xb9a6ff, stormCount, .95);
-    this.stormBolts = batch(this.group, new THREE.CylinderGeometry(.18, .55, 7.5, 6), 0xe8e0ff, stormCount, .95);
+    const arc = new THREE.CylinderGeometry(.11, .25, 9, 5, 8);
+    const vertices = arc.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      const row = Math.round((vertices.getY(i) + 4.5) * 8 / 9);
+      vertices.setX(i, vertices.getX(i) + Math.sin(row * 2.5) * .61);
+    }
+    this.stormBolts = batch(this.group, arc, 0xe8f8ff, stormCount, .95);
+    this.tint = {};
+    for (const [key, item] of Object.entries(ITEMS)) this.tint[key] = new THREE.Color(item.colour);
+    this.bursts = Array.from({ length: C.fx.bursts }, () => ({ active: false }));
+    this.waves = batch(this.group, new THREE.RingGeometry(.91, 1, 24), 0xffffff, C.fx.bursts, .75);
+    this.flashes = batch(this.group, new THREE.IcosahedronGeometry(1), 0xffffff, C.fx.bursts, .34);
+    this.shards = batch(this.group, new THREE.OctahedronGeometry(1).scale(.08, .24, .07),
+      0xffe2b4, C.fx.shards * C.fx.bursts);
+    this.recoil = game.players.map(() => ({}));
   }
 
-  impact(x, z, blocked, local) {
+  reset() {
+    this.cursor = 0;
+    for (const b of this.bursts) b.active = false;
+    for (const a of this.recoil) a.at = a.block = -Infinity;
     const r = this.renderer;
-    const count = r.lowFx ? 8 : 26;
+    for (const rig of [...r.remoteRigs, r]) {
+      const spring = rig?.car.suspension;
+      if (!spring) continue;
+      spring.position.y = 0;
+      spring.rotation.set(0, 0, 0);
+    }
+  }
+
+  _burst(x, z, kind, num, hit) {
+    const b = this.bursts[this.cursor];
+    this.cursor = (this.cursor + 1) % this.bursts.length;
+    b.active = true;
+    b.at = this.game.now;
+    b.x = x; b.z = z;
+    b.kind = kind; b.num = num; b.hit = hit;
+  }
+
+  launch(kind, x, z, num, back) {
+    const c = this.game.players[num]?.pose;
+    if (!c || !this.tint[kind]) return;
+    const d = kind === 'nitro' ? -1.9 : back ? -2.1 : 2.1;
+    if (kind === 'missile' || kind === 'bolts' || kind === 'mine' || kind === 'nitro') {
+      x += Math.sin(c.yaw) * d;
+      z += Math.cos(c.yaw) * d;
+    }
+    this._burst(x, z, kind, num, false);
+    if (kind === 'repair' || kind === 'nitro' || kind === 'missile') {
+      const color = this.tint[kind], repair = kind === 'repair';
+      for (let i = 0; i < (this.renderer.lowFx ? 5 : 16); i++) {
+        const vx = Math.sin(i * 2.4), vz = Math.cos(i * 2.4);
+        this.renderer.sparks.emit(x + vx, .48, z + vz, vx * 4, repair ? 6 : 2, vz * 4,
+          color.r * 2, color.g * 2, color.b * 2, repair ? .51 : .26, 2, -3);
+      }
+    }
+    if (kind === 'missile' || kind === 'bolts') {
+      const a = this.recoil[num];
+      if (this.game.now - a.at < .25 && a.hit) return;
+      a.at = this.game.now; a.hit = false; a.kind = kind;
+      a.side = 0; a.sign = back ? 1 : -1;
+    }
+  }
+
+  impact(x, z, blocked, local, attack, num = -1) {
+    const r = this.renderer;
+    const kind = blocked ? 'shield' : attack?.kind || 'missile';
+    const color = this.tint[kind], cfg = C.reaction[kind];
+    this._burst(x, z, kind, num, true);
+    const a = this.recoil[num], c = this.game.players[num]?.pose;
+    if (a && blocked) a.block = this.game.now;
+    if (a && c && cfg) {
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const dx = c.x - attack.x, dz = c.z - attack.z;
+      a.at = this.game.now; a.hit = true; a.kind = kind;
+      a.side = Math.sign(dx * fz - dz * fx) || 1;
+      a.sign = dx * fx + dz * fz > 0 ? 1 : -1;
+      if (local) {
+        r.shake = Math.max(r.shake, cfg.shake);
+        r.kickSide = cfg.shake * a.side;
+      }
+    }
+    const count = Math.ceil(C.fx.sparkCount * (r.lowFx ? C.fx.lowShare : 1) * (kind === 'bolts' ? .38 : 1));
     for (let i = 0; i < count; i++) {
       const a = i * 2.4, v = 4 + Math.random() * 9;
       r.sparks.emit(x, .75, z, Math.sin(a) * v, Math.random() * 8, Math.cos(a) * v,
-        blocked ? .2 : 2, blocked ? 2 : .65, blocked ? 2 : .16, .28 + Math.random() * .25, 2, -12);
+        color.r * 2, color.g * 2, color.b * 2, .28 + Math.random() * .25, 2, -12);
     }
-    if (local && !blocked) r.shake = CONFIG.camera.shakeMax;
+  }
+
+  _suspension(spring, a, now) {
+    const u = (now - a.at) / C.fx.suspension;
+    if (u >= 1 || u < 0) {
+      if (spring.position.y || spring.rotation.x || spring.rotation.z) {
+        spring.rotation.set(0, 0, 0);
+        spring.position.y = 0;
+      }
+      return;
+    }
+    const cfg = C.reaction[a.kind], envelope = (1 - u) ** 2;
+    const wave = Math.sin(u * (a.kind === 'storm' ? 44 : 12)) * envelope;
+    spring.rotation.set(cfg.pitch * wave * a.sign * (a.hit ? 1 : .54), 0, cfg.roll * wave * a.side);
+    spring.position.y = a.hit ? cfg.lift * Math.max(-.14, wave) : 0;
+  }
+
+  _effects(now) {
+    let waves = 0, flashes = 0, shards = 0;
+    for (const b of this.bursts) {
+      if (!b.active) continue;
+      const t = now - b.at, u = t / C.fx.duration;
+      if (u >= 1) { b.active = false; continue; }
+      const heal = b.kind === 'repair', shield = b.kind === 'shield';
+      const pose = (heal || shield) && this.game.players[b.num]?.pose;
+      const x = pose ? pose.x : b.x, z = pose ? pose.z : b.z;
+      const radius = heal ? 1.65 : shield ? 2 + u : (b.hit ? 4.6 : 2.1) * Math.sqrt(u);
+      const scale = b.kind === 'bolts' ? .46 : 1;
+      this._put(this.waves, waves, x, heal ? .15 + u * 1.7 : .16, z, -Math.PI / 2, 0, radius * scale);
+      this.waves.setColorAt(waves++, this.tint[b.kind]);
+      if (u < .4 && !heal && !shield) {
+        this._put(this.flashes, flashes, x, .92, z, t * 9, t * 7, (1 - u * 2.5) * scale * (b.hit ? 2 : 1));
+        this.flashes.setColorAt(flashes++, this.tint[b.kind]);
+      }
+      if (!b.hit || shield || this.renderer.lowFx || b.kind === 'bolts') continue;
+      for (let j = 0; j < C.fx.shards; j++) {
+        const angle = j * 2.4 + b.at, reach = (6 + j) * t;
+        this._put(this.shards, shards++, x + Math.cos(angle) * reach, .6 + t * (5 + j - 18 * t),
+          z + Math.sin(angle) * reach, t * 22 + j, angle + t * 15, 1 - u);
+      }
+    }
+    this.waves.count = waves;
+    this.flashes.count = flashes;
+    this.shards.count = shards;
+    if (waves) this.waves.instanceColor.needsUpdate = true;
+    if (flashes) this.flashes.instanceColor.needsUpdate = true;
   }
 
   _put(batch, index, x, y, z, pitch, yaw, size) {
@@ -120,25 +246,33 @@ export class CombatView {
     const game = this.game, r = this.renderer;
     if (!game) return;
     const now = game.now, car = game.local.pose;
+    this._effects(now);
     const limit = C.drawDistance * C.drawDistance;
     for (let i = 0; i < this.spots.length; i++) {
       const icon = this.spots[i], p = game.pickups[i];
       const dx = p.x - car.x, dz = p.z - car.z;
-      const visible = p.ready <= now && dx * dx + dz * dz < limit;
+      const along = dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw);
+      const visible = p.ready <= now && dx * dx + dz * dz < limit && along > -1;
       if (visible !== icon.visible || this.refresh) {
         this._put(this.rings, i, p.x, .075, p.z, -Math.PI / 2, 0, visible ? this.ringScale : 0);
         icon.visible = visible;
       }
-      if (visible) icon.position.y = this.iconY + .2 * Math.sin(now * 3 + (i % 3));
+      if (visible) {
+        icon.position.y = this.iconY + .2 * Math.sin(now * 3 + (i % 3));
+        icon.scale.setScalar(C.pickupIconScale * Math.min(1, .25 + along / 18));
+      }
     }
     this.refresh = false;
     for (let i = 0; i < game.players.length; i++) {
       const p = game.players[i], own = i === game.self;
-      const root = own ? r.car.root : r.remoteRigs[i]?.car.root;
+      const rig = own ? r.car : r.remoteRigs[i]?.car;
+      const root = rig?.root;
+      if (rig) this._suspension(rig.suspension, this.recoil[i], now);
       const show = p.present && !p.finished && !p.dead && root?.visible;
       const field = this.shields[i];
       field.visible = !!show && p.shield > now && !(own && r.view === 'driver');
       if (field.visible) {
+        field.children[0].material.opacity = .13 + .32 * Math.max(0, 1 - (now - this.recoil[i].block) * 4);
         field.position.copy(root.position);
         field.position.y += .65;
         field.rotation.y = root.rotation.y;
@@ -155,7 +289,7 @@ export class CombatView {
         sprite.scale.setScalar(1);
       }
     }
-    let mines = 0, rockets = 0, bolts = 0, shock = 0;
+    let mines = 0, rockets = 0, coils = 0, halos = 0, bolts = 0, shock = 0;
     for (let i = 0; i < game.shots.length; i++) {
       const s = game.shots[i];
       if (!s.active || s.hidden || s.claimed) continue;
@@ -170,16 +304,25 @@ export class CombatView {
         const u = Math.min(1, age / C.shockwave.active);
         const rad = Math.max(.4, C.shockwave.radius * (0.12 + 0.88 * u));
         this._put(this.shockRings, shock++, s.x, .12, s.z, -Math.PI / 2, 0, rad);
+        if (!r.lowFx) this._put(this.shockRings, shock++, s.x, .4 + u, s.z, -Math.PI / 2, 0, rad * .86);
       } else if (s.kind === 'bolts') {
         this._put(this.bolts, bolts, s.x, 1.05, s.z, 0, s.yaw, 1);
         this._put(this.boltTrails, bolts++, s.x, 1.05, s.z, 0, s.yaw, 1);
       } else {
         this._put(this.rockets, rockets, s.x, 1, s.z, 0, s.yaw, 1);
         this._put(this.trails, rockets++, s.x, 1, s.z, 0, s.yaw, 1);
+        this._put(this.halos, halos++, s.x, 1, s.z, 0, r.cam.yaw, 5 + .5 * Math.sin(48 * now));
+        if (!r.lowFx) this._put(this.halos, halos++, s.x, .11, s.z, -Math.PI / 2, 0, 7);
+        for (let j = 0; j < (r.lowFx ? 1 : 3); j++) {
+          const d = j * 1.8 + (now * 12 % 1.8);
+          this._put(this.coils, coils++, s.x - Math.sin(s.yaw) * d, 1, s.z - Math.cos(s.yaw) * d,
+            0, s.yaw, 1.1 - d * .12);
+        }
       }
     }
     this.mines.count = this.pulses.count = mines;
     this.rockets.count = this.trails.count = rockets;
+    this.coils.count = coils;
     this.bolts.count = this.boltTrails.count = bolts;
     this.shockRings.count = shock;
 

@@ -923,10 +923,25 @@ export class Hud {
       for (const p of game.session.race.players) game.players[p.num].marker = hex(racerColour(p.colour).body);
     }
     this.combatRevision = -1;
+    this.message = this.lastMessage = '';
+    this.messageEnd = 0;
     this.threat = null;
     this.shieldLeft = 0;
     this.elThreat.classList.add('hidden');
     this.elCombat.classList.toggle('hidden', !game);
+  }
+
+  feedback(kind, weapon) {
+    if (!this.combat) return;
+    const text = kind === 'confirm' ? weapon.toUpperCase() + ' HIT'
+      : kind === 'denied' ? 'ATTACK BLOCKED' : kind === 'counter' ? 'INTERCEPT'
+      : kind === 'impact' ? weapon.toUpperCase() + ' IMPACT'
+      : kind === 'block' ? 'ABSORBED' : kind === 'repair' ? 'REPAIR'
+      : kind === 'nitro' ? 'NITRO' : '';
+    if (!text) return;
+    this.message = text;
+    this.messageKind = kind === 'block' || kind === 'denied' ? 'shield' : weapon || kind;
+    this.messageEnd = this.combat.now + CONFIG.combat.fx.message;
   }
 
   _combatHud(game) {
@@ -945,14 +960,17 @@ export class Hud {
     }
     const kind = game.warning?.kind || null;
     const shield = Math.max(0, Math.ceil(p.shield - game.now));
-    if (this.threat === kind && this.front === game.ahead && this.shieldLeft === shield) return;
+    const message = !kind && game.now < this.messageEnd ? this.message : '';
+    if (this.threat === kind && this.front === game.ahead && this.shieldLeft === shield
+        && this.lastMessage === message) return;
+    this.lastMessage = message;
     this.threat = kind;
     this.front = game.ahead;
     this.shieldLeft = shield;
-    this.elThreat.classList.toggle('hidden', !kind && !shield);
-    this.elThreat.style.setProperty('--item', ITEMS[kind || 'shield'].colour);
+    this.elThreat.classList.toggle('hidden', !kind && !shield && !message);
+    this.elThreat.style.setProperty('--item', ITEMS[kind || (message && this.messageKind) || 'shield'].colour);
     this.elThreat.textContent = kind ? (game.ahead ? '▲ ' : '▼ ') + kind.toUpperCase()
-      + (game.ahead ? ' AHEAD' : ' BEHIND') : 'SHIELD ' + shield + 's';
+      + (game.ahead ? ' AHEAD' : ' BEHIND') : message || 'SHIELD ' + shield + 's';
   }
 
   update(info) {
