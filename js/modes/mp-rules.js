@@ -40,7 +40,7 @@ export function packFlags(st) {
 
 // Compact array for the fast (unordered, no-retransmit) channel.
 export function encodeState(num, seq, st, time, raceId) {
-  return [
+  const packet = [
     num, seq,
     Math.round(st.x * 100) / 100,
     Math.round(st.z * 100) / 100,
@@ -62,6 +62,9 @@ export function encodeState(num, seq, st, time, raceId) {
     Math.round((st.nitroTime || 0) * 1000),
     Math.round((st.catchUpShare || 0) * 1000),
   ];
+  // Only pay for the extra velocity while a weapon is moving this car.
+  if (st.bargeX || st.bargeZ) packet.push(Math.round(st.bargeX * 100), Math.round(st.bargeZ * 100));
+  return packet;
 }
 
 export function decodeState(a) {
@@ -73,6 +76,7 @@ export function decodeState(a) {
     kickTime: a[20] / 1000, railRecovery: a[21] / 1000,
     slowShare: a[22] / 1000, slowTime: a[23] / 1000,
     nitroTime: a[24] / 1000, catchUpShare: a[25] / 1000,
+    bargeX: (a[26] || 0) / 100, bargeZ: (a[27] || 0) / 100,
   };
 }
 
@@ -125,7 +129,8 @@ export class RemoteTrack {
     c.slowTime = st.slowTime || 0;
     c.catchUpShare = st.catchUpShare || 0;
     c.attackProtect = 0;
-    c.bargeX = c.bargeZ = 0;
+    c.bargeX = st.bargeX || 0;
+    c.bargeZ = st.bargeZ || 0;
     c.wallContact = st.flags & FLAG.wall ? 1 : 0;
     c.reverseHeld = st.speed < 0;
     c.stillTime = 0;

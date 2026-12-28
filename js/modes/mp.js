@@ -58,7 +58,7 @@ function updatePing(link, sample) {
 }
 
 function validState(arr, race) {
-  if (!Array.isArray(arr) || arr.length !== 26 || arr[13] !== race.startAt) return false;
+  if (!Array.isArray(arr) || (arr.length !== 26 && arr.length !== 28) || arr[13] !== race.startAt) return false;
   for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) return false;
   return true;
 }

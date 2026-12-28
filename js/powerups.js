@@ -1,5 +1,5 @@
 // Fixed-step combat shared by phones and the hidden solo range. Only discrete
-// actions cross the reliable channel. Movement snapshots stay unchanged.
+// actions cross the reliable channel. Attack velocity travels with the car.
 import { CONFIG, RACER_IDS as COUNT } from './config.js';
 import { Car } from './car.js';
 
@@ -301,7 +301,7 @@ export class Combat {
     p.lastFire = m.seq;
     if (p === this.local && cleared) this.select(-1);
     this.revision++;
-    this.cue?.(kind, m.x, m.z, p.num);
+    this.cue?.(kind, m.x, m.z, p.num, null, m.back);
     return true;
   }
 
@@ -516,7 +516,10 @@ export class Combat {
       }
       const predicted = p && (attack.predictedMask & bit);
       if (predicted) attack.predictedMask &= ~bit;
-      else this.cue?.(m.blocked ? 'block' : 'impact', m.x, m.z, m.num);
+      else this.cue?.(m.blocked ? 'block' : 'impact', m.x, m.z, m.num, attack);
+      if (attack.owner === this.self && m.num !== this.self) {
+        this.cue?.(m.num < 0 ? 'counter' : m.blocked ? 'denied' : 'confirm', m.x, m.z, this.self, attack);
+      }
     }
   }
 
@@ -543,28 +546,15 @@ export class Combat {
     const bit = 1 << p.num;
     s.predictedMask |= bit;
     if (blocked) {
-      this.cue?.('block', s.x, s.z, p.num);
+      this.cue?.('block', s.x, s.z, p.num, s);
       return;
     }
     const cfg = C[s.kind];
     const hold = cfg.hold || C.hitHold;
     p.pose.applyHit?.(cfg.slow, hold, cfg.protect || 0);
-    if (s.kind === 'shockwave' && p.pose.applyShove) {
-      const dx = p.pose.x - s.x, dz = p.pose.z - s.z, len = Math.hypot(dx, dz) || 1;
-      p.pose.applyShove(dx / len, dz / len, C.shockwave.shoveSpeed);
-    }
-    this.cue?.('impact', p.pose.x, p.pose.z, p.num);
-  }
-
-  _predictPatch(p, patch, blocked) {
-    const bit = 1 << p.num;
-    patch.predictedMask |= bit;
-    if (blocked) {
-      this.cue?.('block', patch.x, patch.z, p.num);
-      return;
-    }
-    p.pose.applyHit?.(C.storm.slow, C.storm.hold, C.storm.protect);
-    this.cue?.('impact', p.pose.x, p.pose.z, p.num);
+    const dx = p.pose.x - s.x, dz = p.pose.z - s.z;
+    p.pose.reactToAttack?.(s.kind, dx, dz);
+    this.cue?.('impact', p.pose.x, p.pose.z, p.num, s);
   }
 
   _collect(c, p = this.local) {
@@ -648,7 +638,10 @@ export class Combat {
       if (!q.active || q === s || q.owner === s.owner || q.claimed) continue;
       if (q.kind === 'shockwave' || q.kind === 'storm') continue;
       const dx = q.x - s.x, dz = q.z - s.z;
-      if (dx * dx + dz * dz <= r2) q.active = false;
+      if (dx * dx + dz * dz <= r2) {
+        q.active = false;
+        if (s.owner === this.self) this.cue?.('counter', q.x, q.z, this.self, q);
+      }
     }
   }
 
@@ -726,7 +719,7 @@ export class Combat {
         if (dx * dx + dz * dz > patch.r * patch.r) continue;
         const blocked = p.shield > this.now || pose.protectTimer > 0 || (pose.attackProtect || 0) > 0;
         patch.localMask |= 1 << j;
-        this._predictPatch(p, patch, blocked);
+        this._predictHit(p, patch, blocked);
         this._request({ op: 'touch', num: j, id: patch.id, blocked, x: patch.x, z: patch.z });
       }
     }

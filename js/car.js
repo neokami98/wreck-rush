@@ -54,7 +54,7 @@ export class Car {
     this.slowTime = 0;        // remaining slowed speed-cap hold
     this.catchUpShare = 0;    // extra base-top-speed share from catch-up
     this.attackProtect = 0;   // 1.5 s post-Missile/Mine/Storm attack protection
-    this.bargeX = 0;          // Shockwave shove velocity
+    this.bargeX = 0;          // world-space attack velocity
     this.bargeZ = 0;
     this.braking = false;
     this.coasting = false;
@@ -214,14 +214,38 @@ export class Car {
     return Math.abs(before) - Math.abs(this.speed);
   }
 
+  // Deflect travel, never the driver's steering target. Grip immediately
+  // starts recovering the slip. A square strike glances toward clear road.
+  reactToAttack(kind, dx, dz) {
+    if (this.wrecked) return;
+    const C = CONFIG.combat, hit = C.reaction[kind];
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const len = Math.hypot(dx, dz) || 1;
+    const along = (dx * fx + dz * fz) / len;
+    const across = (dx * fz - dz * fx) / len;
+    const side = Math.abs(across) < .04 ? (this.proj.lateral < 0 ? -1 : 1) : Math.sign(across);
+    const glance = side * Math.max(C.minGlance, Math.abs(across));
+    if (kind === 'shockwave') {
+      this.applyShove(dx / len, dz / len);
+    } else {
+      const lateral = hit.kick * glance;
+      const forward = hit.transfer * (kind === 'storm' ? -1 : along > 0 ? along * C.rearTransfer : along);
+      this.applyShove(fz * lateral + fx * forward, -fx * lateral + fz * forward, 1);
+    }
+    const slip = angleDelta(this.yaw, this.travel) + glance * hit.slip;
+    this.travel = this.yaw + clamp(slip, -C.maxSlip, C.maxSlip);
+    this.slipAngle = this.yaw - this.travel;
+  }
+
   // Push the car away from an explosion. Walls still clamp and cancel it.
   applyShove(nx, nz, speed = CONFIG.combat.shockwave.shoveSpeed) {
     if (this.wrecked) return;
     this.bargeX += nx * speed;
     this.bargeZ += nz * speed;
     const mag = Math.hypot(this.bargeX, this.bargeZ);
-    if (mag > speed * 1.5) {
-      const k = (speed * 1.5) / mag;
+    const cap = CONFIG.combat.shockwave.shoveSpeed;
+    if (mag > cap) {
+      const k = cap / mag;
       this.bargeX *= k;
       this.bargeZ *= k;
     }
@@ -258,10 +282,14 @@ export class Car {
   }
 
   clearImpulse() {
+    this.bargeX = this.bargeZ = 0;
+    this.clearBump();
+  }
+
+  clearBump() {
     this.kickX = this.kickZ = 0;
     this.pendingX = this.pendingZ = this.pendingSpeed = this.kickTime = 0;
     this.railRecovery = 0;
-    this.bargeX = this.bargeZ = 0;
   }
 
   // Keep body motion separate from tyre grip so steering stays responsive.
@@ -285,6 +313,9 @@ export class Car {
 
   // Cancel outward pressure, including the undelivered part of a ram.
   rebound(ox, oz, impact) {
+    const push = Math.max(0, this.bargeX * ox + this.bargeZ * oz);
+    this.bargeX -= ox * push;
+    this.bargeZ -= oz * push;
     const pending = Math.max(0, this.pendingX * ox + this.pendingZ * oz);
     this.pendingX -= pending * ox;
     this.pendingZ -= pending * oz;
@@ -478,7 +509,7 @@ export class Car {
       const decay = Math.exp(-B.impulseDrag * dt);
       this.kickX *= decay;
       this.kickZ *= decay;
-      if (Math.abs(this.kickX) + Math.abs(this.kickZ) < 0.01) this.clearImpulse();
+      if (Math.abs(this.kickX) + Math.abs(this.kickZ) < 0.01) this.clearBump();
     }
     this.speed = speed;
     let vx = speed * Math.sin(this.travel);
@@ -517,11 +548,6 @@ export class Car {
       oz /= ol;
       this.x = proj.cx + ox * limit;
       this.z = proj.cz + oz * limit;
-      const bOut = this.bargeX * ox + this.bargeZ * oz;
-      if (bOut > 0) {
-        this.bargeX -= ox * bOut;
-        this.bargeZ -= oz * bOut;
-      }
 
       // Inward normal (points back into the road).
       const wX = -ox;

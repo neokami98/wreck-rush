@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Track } from '../js/track.js';
 import map from '../js/maps/neon-loop.js';
-import { Car } from '../js/car.js';
+import { Car, railLimit } from '../js/car.js';
 import { Combat } from '../js/powerups.js';
 import { MpSession } from '../js/modes/mp.js';
 import { CONFIG } from '../js/config.js';
@@ -316,6 +316,56 @@ for (const kind of ['bolts', 'shockwave', 'missile', 'storm', 'mine']) {
   }
   assert.ok(lost > 0 && lost < 2);
   console.log(kind, 'speed-only time loss', lost.toFixed(3), 's');
+}
+
+// Sample the entire recovery including displacement. Match a clean control
+// rather than assuming that integration holds exactly 36 m/s.
+for (const kind of Object.keys(CONFIG.combat.reaction)) {
+  const cfg = CONFIG.combat[kind], results = [];
+  for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    const c = flatCar(36), clean = flatCar(36);
+    c.applyHit(cfg.slow, cfg.hold, cfg.protect);
+    c.reactToAttack(kind, dx, dz);
+    if (dx) assert.equal(Math.sign(c.bargeX), dx);
+    const snap = encodeState(0, 1, { ...c, slip: c.slipAngle, flags: FLAG.started }, 0, 1);
+    assert.equal(snap.length, 28);
+    const remote = new RemoteTrack();
+    remote.push(decodeState(snap), 300);
+    const out = {};
+    remote.sample(300, flat, out);
+    drive(c, .3);
+    assert.ok(Math.hypot(c.x - out.x, c.z - out.z) < .02, kind + ' velocity replay');
+    drive(c, 1.2);
+    assert.equal(Math.hypot(c.bargeX, c.bargeZ), 0);
+    assert.ok(Math.abs(c.slipAngle) < .001);
+    drive(c, 18.5);
+    drive(clean, 20);
+    const loss = (clean.z - c.z) / 36;
+    assert.ok(loss > 0 && loss < 1.6 && Math.abs(c.x) < 10);
+    results.push([+loss.toFixed(3), +c.x.toFixed(2)]);
+    const rail = { ...flat, halfWidth: 5.7 };
+    c.x = dx * 4.5;
+    c.reactToAttack(kind, dx, dz);
+    c.step(dt, { steer: 1 }, rail);
+    assert.ok(c.steer > 0);
+    for (let i = 0; i < 90; i++) {
+      c.step(dt, { steer: 0 }, rail);
+      const proj = rail.projectInto(c.x, c.z, {});
+      assert.ok(Math.abs(c.x) <= railLimit(proj, c.yaw) + 1e-5);
+    }
+  }
+  console.log(kind, 'front, left, rear, right [loss s, lateral m]', JSON.stringify(results));
+}
+{
+  const c = flatCar(36);
+  for (let i = 0; i < 12; i++) c.reactToAttack('shockwave', 1, 0);
+  assert.ok(Math.abs(c.slipAngle) <= CONFIG.combat.maxSlip);
+  assert.equal(c.bargeX, CONFIG.combat.shockwave.shoveSpeed);
+  c.kickZ = .001;
+  drive(c, dt);
+  assert.ok(c.bargeX > 40, 'ending a bump must not erase attack motion');
+  c.applyDamage(100);
+  assert.equal(c.bargeX, 0);
 }
 
 // Hit speed loss: cut now, cancel bursts, hold reduced cap, protection timer.
@@ -932,6 +982,8 @@ function findShot(seq, num = 0) {
   assert.equal(victim.speed, 36 * 0.6, 'speed loss applied immediately');
   assert.equal(victim.slowShare, 0.4);
   assert.equal(victim.health, 100, 'health waits for host');
+  const predicted = Math.hypot(victim.bargeX, victim.bargeZ);
+  assert.ok(predicted > 5);
   assert.equal(g.local.health, 100);
   assert.equal(cues.filter(k => k === 'impact').length, 1);
   // Host confirms the impact: damage applies once, no duplicate cue.
@@ -943,6 +995,7 @@ function findShot(seq, num = 0) {
   g.receive({ op: 'impact', id: touch.id, num: 1, blocked: false, x: 0, z: 0 }, 0);
   g.receive({ op: 'impact', id: touch.id, num: 1, blocked: false, x: 0, z: 0 }, 0);
   assert.equal(victim.health, 65, 'duplicate impacts ignored');
+  assert.equal(Math.hypot(victim.bargeX, victim.bargeZ), predicted);
   assert.equal(g.local.health, 65);
   assert.equal(cues.filter(k => k === 'impact').length, 1);
 }

@@ -52,7 +52,7 @@ export const CONFIG = {
     wallHitSpeed: 2.2,        // normal impact speed (m/s) that counts as a hit
     wallScrapeDrag: 12,       // m/s^2 bled off while scraping a wall at speed
     wallScrapeMinSpeed: 12,   // scrape drag fades below this speed so walls never stop the car dead
-    bargeDecay: 5.5,          // 1/s decay of a Shockwave shove (~9.1 m at 60 Hz for shoveSpeed 48)
+    bargeDecay: 5.5,          // 1/s decay of attack velocity, independent of tyre grip
   },
 
   camera: {
@@ -124,6 +124,15 @@ export const CONFIG = {
     pickupIconHeight: 2.9, pickupRingScale: 2.0,
     shieldSeconds: 5, warningSeconds: 1.4, warningWidth: 4, warningHold: 0.35, vibrationMs: 65,
     hitHold: 1,                // slowed speed cap hold after a normal hit
+    // Lateral kick (m/s), longitudinal transfer, slip (radians) and feedback.
+    reaction: {
+      missile:   { kick: 15, transfer: 8, slip: .18, lift: .09, pitch: .115, roll: .16, shake: .16, buzz: 85 },
+      bolts:     { kick: 3, transfer: 2, slip: .045, lift: .025, pitch: .044, roll: .05, shake: .042, buzz: 14 },
+      mine:      { kick: 18, transfer: 9, slip: .22, lift: .32, pitch: .15, roll: .19, shake: .18, buzz: 105 },
+      shockwave: { slip: .16, lift: .065, pitch: .065, roll: .23, shake: .12, buzz: 55 },
+      storm:     { kick: 4, transfer: 3, slip: .08, lift: .04, pitch: .06, roll: .09, shake: .065, buzz: 38 },
+    },
+    minGlance: .46, maxSlip: .62, rearTransfer: .32,
     poolSize: 96, reportGrace: 1.5,
     nitro: { time: 2, speed: 17, accel: 16 },
     repair: { heal: 50 },

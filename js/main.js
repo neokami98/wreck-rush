@@ -947,6 +947,8 @@ function boot() {
     outgoing.started = race.started;
     outgoing.kickX = car.kickX;
     outgoing.kickZ = car.kickZ;
+    outgoing.bargeX = car.bargeX;
+    outgoing.bargeZ = car.bargeZ;
     outgoing.pendingX = car.pendingX;
     outgoing.pendingZ = car.pendingZ;
     outgoing.pendingSpeed = car.pendingSpeed;
