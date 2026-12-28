@@ -507,7 +507,12 @@ export class Combat {
       } else {
         attack.active = false;
         const other = this._shot(m.mine);
-        if (other) other.active = false;
+        if (other) {
+          other.active = false;
+          if (other.owner === this.self && attack.owner !== this.self) {
+            this.cue?.('counter', m.x, m.z, this.self, other);
+          }
+        }
       }
       if (p && p.owned && !p.dead && !p.finished && !m.blocked && p.pose
           && !p.pose.wrecked && !(p.pose.protectTimer > 0)) {
@@ -518,7 +523,7 @@ export class Combat {
       if (predicted) attack.predictedMask &= ~bit;
       else this.cue?.(m.blocked ? 'block' : 'impact', m.x, m.z, m.num, attack);
       if (attack.owner === this.self && m.num !== this.self) {
-        this.cue?.(m.num < 0 ? 'counter' : m.blocked ? 'denied' : 'confirm', m.x, m.z, this.self, attack);
+        this.cue?.(m.num < 0 || m.blocked ? 'denied' : 'confirm', m.x, m.z, this.self, attack);
       }
     }
   }
@@ -773,7 +778,10 @@ export class Combat {
     if (t && !this.local.dead) {
       const c = this.local.pose;
       const dir = (t.x - c.x) * Math.sin(c.yaw) + (t.z - c.z) * Math.cos(c.yaw);
-      if (this.warning !== t) this.cue?.('warning', t.x, t.z, this.self);
+      // A Storm has three adjacent patches. Changing nearest patch while
+      // weaving across the road should not replay the alarm or vibration.
+      if (this.warning !== t && !(t.kind === 'storm' && this.warning?.kind === 'storm'
+          && t.warnUntil === this.warning.warnUntil)) this.cue?.('warning', t.x, t.z, this.self);
       this.warning = t;
       this.ahead = dir >= 0;
       this.warnUntil = now + C.warningHold;

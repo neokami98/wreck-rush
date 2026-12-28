@@ -108,6 +108,10 @@ export class CombatView {
     this.bursts = Array.from({ length: C.fx.bursts }, () => ({ active: false }));
     this.waves = batch(this.group, new THREE.RingGeometry(.91, 1, 24), 0xffffff, C.fx.bursts, .75);
     this.flashes = batch(this.group, new THREE.IcosahedronGeometry(1), 0xffffff, C.fx.bursts, .34);
+    // Allocate the colour buffers and select the instanced-colour shader
+    // during setup, before the first weapon is launched.
+    this.flashes.setColorAt(0, this.tint.missile);
+    this.waves.setColorAt(0, this.tint.missile);
     this.shards = batch(this.group, new THREE.OctahedronGeometry(1).scale(.08, .24, .07),
       0xffe2b4, C.fx.shards * C.fx.bursts);
     this.recoil = game.players.map(() => ({}));

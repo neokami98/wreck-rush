@@ -665,6 +665,8 @@ function findShot(seq, num = 0) {
 
   // A Bolt in a Missile's path destroys the Missile.
   target = setup(10, 60);
+  const confirmations = [];
+  game.cue = kind => confirmations.push(kind);
   give(0, 'missile');
   assert.ok(useLocal(0));
   const missile = game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
@@ -678,6 +680,9 @@ function findShot(seq, num = 0) {
   advance(1);
   assert.equal(target.health, 100);
   assert.equal(missile.active, false, 'Missile intercepted by Bolt');
+  assert.equal(confirmations.filter(k => k === 'denied').length, 1);
+  assert.ok(!confirmations.includes('confirm'));
+  game.cue = null;
 }
 
 // Mine lasts 30 s.
@@ -795,6 +800,20 @@ function findShot(seq, num = 0) {
   target.speed = 0;
   advance(0.1);
   assert.equal(target.health, 100, 'late car misses the strike window');
+}
+
+{
+  setup(10, 20);
+  const cues = [];
+  game.cue = kind => cues.push(kind);
+  fire('storm');
+  for (const patch of game.patches.filter(q => q.active)) {
+    game.local.pose.x = patch.x;
+    game.local.pose.z = patch.z;
+    advance(.1);
+  }
+  assert.equal(cues.filter(k => k === 'warning').length, 1);
+  game.cue = null;
 }
 
 {
