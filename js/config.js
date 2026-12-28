@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 
 export const CONFIG = {
   physics: {
