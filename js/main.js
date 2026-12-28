@@ -902,10 +902,10 @@ function boot() {
     renderer.setRacePlayers(players, s.selfNum);
     renderer.setMpSession(s);
     renderer.enterRace(pose);
-    hud.setPos(0, players.length);
     hud.setMpNote('GET READY');
     hud.setCountdown('', false, false);
     hud.showMpRace();
+    hud.setPos(slot + 1, players.length);
     state = 'mp';
     syncCameraBody();
     requestWake();
