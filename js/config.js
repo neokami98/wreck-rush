@@ -147,6 +147,16 @@ export const CONFIG = {
 
   racing: {
     target: 6, // Total grid with AI. Human connection slots stay reserved.
+    // Steering runs at 60 Hz. Plan route, passing and tactics less often.
+    skills: {
+      easy:   { think: 0.32, pace: 0.78, precision: 1.6, cut: 0.25, drift: 0.32, use: 0.54 },
+      medium: { think: 0.19, pace: 0.91, precision: 0.8, cut: 0.66, drift: 0.70, use: 0.80 },
+      hard:   { think: 0.10, pace: 1.00, precision: 0.3, cut: 0.91, drift: 0.95, use: 0.96 },
+    },
+    lookTime: 0.44, minLook: 9, turnGain: 3.2, laneRate: 8,
+    lineRange: 48, trafficRange: 26, passWidth: 3.5, defendRange: 15,
+    hazardRange: 42, boltRange: 45, counterRange: 30, fireGap: 0.32,
+    cornerAngle: 0.34, driftAngle: 0.26, straightAngle: 0.24,
     names: ['Flux', 'Kite', 'Vega', 'Sparks', 'Echo'],
     colours: [
       { body: 0x995aff, accent: 0xf1dfff, glow: 0xb895ff },

@@ -23,7 +23,7 @@ const TEXT_INPUT_TYPES = new Set([
 // Text fields take keyboard input; sliders (range inputs) are not text fields.
 function isTextField(target) {
   if (!target || !target.tagName) return false;
-  if (target.tagName === 'TEXTAREA') return true;
+  if (target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') return true;
   if (target.isContentEditable) return true;
   if (target.tagName === 'INPUT') {
     const type = String(target.type || 'text').toLowerCase();

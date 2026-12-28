@@ -1814,3 +1814,29 @@ body.cam-driver .countdown {
   opacity: 0.75;
   cursor: default;
 }
+
+.ai-row {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 7px;
+}
+.ai-row .settings-btn { align-self: stretch; }
+.ai-row > * { min-width: 0; padding: 6px 4px; width: 100%; }
+.ai-row select, #lobby-ai {
+  border: 1px solid var(--cyan);
+  border-radius: 10px;
+  background: #1d1242;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  pointer-events: auto;
+  font-weight: bold;
+  text-align: center;
+}
+#lobby-ai { margin-left: auto; min-height: 32px; }
+#start-btn { background: #2a1752; color: white; border: 1px solid var(--cyan); }
+@media (max-height: 460px) {
+  .ai-row .settings-btn { font-size: 11px; }
+  .mp-results-panel .mp-result { padding-block: 3px; }
+  .mp-results-panel { gap: 4px; }
+}

@@ -117,10 +117,18 @@
       <div class="howto">
         <div><b>TOUCH</b> Left thumb steers · right thumb drifts or brakes</div>
         <div><b>KEYS</b> ← → / A D steer · ↓ / S / Space drift · C camera</div>
-        <div><b>ONLINE</b> Ram rivals to wreck them · walls only slow you</div>
+        <div><b>COMBAT</b> Tap to fire · swipe down for rear · E / Q · Tab</div>
       </div>
 
-      <button id="menu-settings-btn" class="ghost settings-btn" type="button">SETTINGS</button>
+      <div class="ai-row">
+        <button id="compete-btn" class="cta" type="button">RACE AI<small id="grid-count"></small></button>
+        <select id="solo-ai" aria-label="Solo AI difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+        <button id="menu-settings-btn" class="ghost settings-btn" type="button">SETTINGS</button>
+      </div>
 
       <div class="mode-row">
         <button id="start-btn" class="cta" type="button">SOLO<small>TIME TRIAL · ENTER</small></button>
@@ -170,11 +178,17 @@
         <span class="colour-label">CAR</span>
         <div id="lobby-swatches" class="lobby-swatches" role="group" aria-label="Car colour"></div>
         <span id="lobby-colour-name" class="lobby-colour-name"></span>
+        <select id="lobby-ai" aria-label="AI opponents">
+          <option value="">AI off</option>
+          <option value="easy">AI Easy</option>
+          <option value="medium">AI Medium</option>
+          <option value="hard">AI Hard</option>
+        </select>
       </div>
       <div id="lobby-hint" class="lobby-hint"></div>
       <div class="finish-actions">
         <button id="lobby-ready-btn" class="cta" type="button">READY</button>
-        <button id="lobby-start-btn" class="cta hidden" type="button">START RACE<small>ALL READY · 2-4 PLAYERS</small></button>
+        <button id="lobby-start-btn" class="cta hidden" type="button">START RACE<small>ALL READY</small></button>
         <button id="lobby-leave-btn" class="ghost" type="button">LEAVE</button>
       </div>
     </div>

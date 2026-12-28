@@ -4,6 +4,7 @@ import { Track } from '../js/track.js';
 import map from '../js/maps/neon-loop.js';
 import { Car } from '../js/car.js';
 import { MpSession } from '../js/modes/mp.js';
+import { Fleet } from '../js/modes/ai.js';
 import { ContactResolver } from '../js/modes/mp-rules.js';
 import { Combat, ITEMS } from '../js/powerups.js';
 
@@ -57,3 +58,174 @@ for (let n = 1; n <= 4; n++) {
 }
 assert.deepEqual(grid(2, null).race.nums, [0, 1]);
 console.log('Human slots, grid, racer IDs, colours, masks, standings and rematch passed.');
+
+function simulate(level, seed, combat = true) {
+  const s = grid(1, level), game = new Combat(track);
+  const fleet = s.bots = new Fleet(s, seed);
+  const player = new Car();
+  player.placeOnGrid(track, 0);
+  game.reset(player, s);
+  // Stationary entrant behind the pack. Isolate driving in the clean trial.
+  if (!combat) {
+    for (const spot of game.pickups) spot.ready = Infinity;
+    fleet.list.length = 1;
+    for (const b of fleet.byNum) if (b && b !== fleet.list[0]) game.remove(b.num);
+  }
+  let wall = 0, drift = 0, boost = 0, brake = 0, cut = 0, ticks = 0;
+  let back = 0, wreck = 0, passes = 0, battles = 0;
+  const order = new Map(), fired = new Set(), slots = new Set();
+  s.sendCombat = m => {
+    if (m.op === 'fire' || m.op === 'cast') {
+      fired.add(m.kind);
+      slots.add(m.slot);
+      if (m.back) back++;
+    }
+    if (m.op === 'health' && m.hp === 0) wreck++;
+  };
+  for (let step = 0; step < 260 / dt && fleet.list.some(b => !b.race.finished); step++) {
+    s.ms += dt * 1000;
+    fleet.step(dt, game, []);
+    game.step(dt, (step + 1) * dt);
+    for (const b of fleet.list) {
+      if (b.race.finished) continue;
+      const c = b.car;
+      ticks++;
+      if (c.wallContact) wall++;
+      if (c.drifting) drift++;
+      if (c.braking && !c.drifting) brake++;
+      if (c.boostTime > 0) boost++;
+      if (c.proj.shortcut) cut++;
+      if (step % 30) continue;
+      for (const other of fleet.list) {
+        if (other.num <= b.num || other.race.finished) continue;
+        const gap = game.players[b.num].progress - game.players[other.num].progress;
+        const key = b.num * RACER_IDS + other.num;
+        if (Math.abs(gap) < 25) battles++;
+        if (Math.abs(gap) < 4) continue;
+        if (order.get(key) * gap < 0) passes++;
+        order.set(key, gap);
+      }
+    }
+  }
+  const times = fleet.list.map(b => +b.race.totalTime.toFixed(2));
+  console.log(level, seed, JSON.stringify({ times, wall: +(100 * wall / ticks).toFixed(2),
+    brake, drift, boost, cut, passes, battles, back, wreck, fired: [...fired], slots: [...slots] }));
+  for (const b of fleet.list) assert.equal(b.race.lapTimes.length, 3);
+  return { times, wall, ticks, drift, boost, cut, passes, fired, back, slots, brake };
+}
+let previous = Infinity;
+for (const level of ['easy', 'medium', 'hard']) {
+  const clean = simulate(level, 100, false);
+  assert.ok(clean.times[0] < previous - 3);
+  previous = clean.times[0];
+  for (const seed of [537, 101, 902]) {
+    const field = simulate(level, seed);
+    assert.ok(field.wall < field.ticks / 100 && field.passes > 0);
+    assert.ok(field.drift && field.boost && field.brake && field.back);
+    if (level === 'hard') assert.ok(field.cut > 0);
+    if (seed === 537) {
+      assert.deepEqual(field.fired, new Set(Object.keys(ITEMS)));
+      assert.equal(field.slots.size, 3);
+    }
+  }
+}
+
+// Exercise all pairs including IDs beyond the room limit and both mirrors.
+{
+  const s = grid(1);
+  s.bots = new Fleet(s, 19);
+  s.ms += 4000;
+  const car = new Car(), resolver = new ContactResolver();
+  car.placeOnGrid(track, 0);
+  s.onRemoteBump = hit => resolver.confirm(car, hit);
+  for (const a of s.race.nums) for (const b of s.race.nums) {
+    if (a >= b) continue;
+    const ev = { closing: 6, role: 'rammer', nx: 1, nz: 0, previous: 0, vulnerable: true };
+    s.sendBump(b, ev, a);
+    s.sendBump(a, ev, b);
+    assert.equal(s.bots.byNum[b].contacts.pairs[a].id, 1);
+  }
+  assert.equal(s._hits.size, 15);
+  assert.equal(car.health, 100);
+  for (const bot of s.bots.list) assert.equal(bot.car.health, 100 - bot.num * 4 + 12);
+}
+
+// A guest, host and four bots in a tight group. Send real state arrays,
+// reorder/drop movement and duplicate authoritative confirmations.
+for (const delay of [50, 150, 300]) {
+  let tick = 0, sent = 0, lost = 0;
+  const h = grid(2), link = h.players[1].link, queue = [];
+  const guest = new MpSession({ role: 'guest', track, now: () => h.ms });
+  guest.selfNum = 1;
+  guest.phase = 'race';
+  guest.race = { startAt: h.race.startAt, nums: h.race.nums.slice() };
+  const games = [new Combat(track), new Combat(track)];
+  h.bots = new Fleet(h, 44);
+  const cars = [new Car(), new Car()];
+  const ids = h.race.nums;
+  const actors = [...cars, ...h.bots.list.map(b => b.car)];
+  actors.forEach((c, i) => {
+    const pos = track.sampleAt(200 + i, {});
+    Object.assign(c, pos);
+    c._settle(track);
+  });
+  function wire(deliver) {
+    let due = 0, seq = 0;
+    return m => {
+      due = Math.max(due, tick + delay * 0.06 + (++seq % 4 ? 0 : 6));
+      queue.push({ due, run() {
+        deliver(m);
+        if (m.data?.op === 'impact') deliver(m);
+      } });
+    };
+  }
+  link.num = 1;
+  link.send = wire(m => guest._onGuestMessage(m));
+  guest.link = { send: wire(m => h._onHostMessage(link, m)) };
+  link.sendFast = packet => {
+    if (++sent % 10 < 3) { lost++; return; }
+    queue.push({ due: tick + delay * 0.06 + sent % 7, run: () => guest._onGuestFast(packet) });
+  };
+  for (const [i, s] of [h, guest].entries()) {
+    const game = games[i];
+    game.reset(cars[i], s);
+    s.onCombat = (m, from) => game.receive(m, from);
+    actors.forEach((c, j) => game.observe(ids[j], i === 1 && j !== 1 ? { ...c } : c, 0, true));
+  }
+  function run(seconds) {
+    const until = tick + seconds * 60;
+    for (; tick < until; tick++) {
+      h.ms += dt * 1000;
+      for (let i = 0; i < queue.length;) {
+        if (queue[i].due <= tick) queue.splice(i, 1)[0].run();
+        else i++;
+      }
+      if (tick % 3 === 0) for (const b of h.bots.list) {
+        h.sendLocalState({ ...b.car, slip: b.car.slipAngle }, h.ms, b.num);
+      }
+      for (const c of actors) c.tickStatus(dt);
+      for (const g of games) g.step(dt, tick * dt);
+    }
+  }
+  function shoot(num, kind) {
+    for (const g of games) g.players[num].slots[0] = kind;
+    const g = games[num === 1 ? 1 : 0];
+    g.players[num].selected = 0;
+    assert.ok(g.fire(false, g.players[num]));
+  }
+  run(1);
+  shoot(7, 'shield');
+  run(1);
+  shoot(4, 'shockwave');
+  run(2);
+  shoot(1, 'shockwave');
+  run(2);
+  const hp = [70, 85, 85, 70, 70, 100];
+  assert.deepEqual(actors.map(c => c.health), hp);
+  for (const g of games) assert.deepEqual(ids.map(n => g.players[n].health), hp);
+  assert.equal(guest.tracks.size, 4);
+  for (const bot of h.bots.list) assert.ok(guest.sampleRemote(bot.num, h.ms, {}));
+  h._removePlayer(1, 'left');
+  assert.deepEqual(h.race.nums, [0, 4, 5, 6, 7]);
+  console.log(delay, 'ms mixed health', hp.join(','), 'both peers, movement loss', lost, '/', sent);
+}

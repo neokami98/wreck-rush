@@ -22,7 +22,7 @@ function near(a, b, r) {
 }
 
 // Sample the open shortcut at its actual distance, not the longer main span.
-function sampleBranch(sc, distance, out) {
+export function sampleBranch(sc, distance, out) {
   const f = Math.max(0, Math.min(sc.count - 1, distance / sc.spacing));
   const i = Math.min(sc.count - 2, Math.floor(f)), u = f - i;
   out.x = sc.x[i] + u * (sc.x[i + 1] - sc.x[i]);
@@ -42,7 +42,7 @@ function makePickups(track) {
     const width = branch ? track.cfg.shortcutPickupSpacing : track.cfg.pickupSpacing;
     for (let i = 0; i < 3; i++) {
       const d = (i - 1) * width;
-      points.push({ row, kind: row[i + 1], x: pose.x + pose.nx * d, z: pose.z + pose.nz * d });
+      points.push({ row, lane: d, kind: row[i + 1], x: pose.x + pose.nx * d, z: pose.z + pose.nz * d });
     }
   }
   return points;

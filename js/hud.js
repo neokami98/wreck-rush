@@ -361,6 +361,15 @@ export class Hud {
     g.clearRect(0, 0, W, H);
     g.drawImage(this._mapBase, 0, 0);
 
+    if (this.combat?.session) {
+      for (const p of this.combat.players) {
+        if (!p.present || !p.pose || p === this.combat.local || p.finished || p.dead) continue;
+        g.fillStyle = p.marker;
+        g.beginPath();
+        g.arc(p.pose.x * scale + this._mapOx, p.pose.z * scale + this._mapOy, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
     const px = x * scale + this._mapOx;
     const py = z * scale + this._mapOy;
     // Heading tick.
@@ -551,6 +560,12 @@ export class Hud {
     const isHost = !!state.isHost;
     this.elShareCode.classList.toggle('hidden', !isHost);
     const players = state.players || [];
+    const ai = document.getElementById('lobby-ai');
+    ai.classList.toggle('hidden', !isHost);
+    if (ai.value !== (state.ai || '')) ai.value = state.ai || '';
+    const grid = state.ai ? CONFIG.racing.target : players.length;
+    this.elLobbyStart.querySelector('small').textContent = players.length + ' HUMAN · ' +
+      (grid - players.length) + ' AI';
     let me = null;
     for (let i = 0; i < players.length; i++) if (players[i].num === selfNum) me = players[i];
     const waiting = !!(me && me.waiting) || !!state.waiting;
@@ -690,7 +705,8 @@ export class Hud {
       }
     }
     if (this.elLobbyHint) {
-      this.elLobbyHint.textContent = hint;
+      this.elLobbyHint.textContent = !isHost && state.ai && !waiting
+        ? grid + ' racers · ' + state.ai + ' AI · ' + hint : hint;
       this.elLobbyHint.classList.toggle('warn', warn);
     }
   }
@@ -752,7 +768,7 @@ export class Hud {
   }
 
   // Online results: results = [{ num, name, colour, place, finished, totalTime }]
-  showMpResults(results, selfNum, isHost, subText) {
+  showMpResults(results, selfNum, isHost, solo) {
     if (!this.elMpResults) return;
     this.hideLobby();
     this.hideJoin();
@@ -789,10 +805,13 @@ export class Hud {
       });
     }
     if (this.elMpResultsSub) {
-      this.elMpResultsSub.textContent = subText || (isHost
+      this.elMpResultsSub.textContent = solo ? 'Solo race · ' + results.length + ' racers' : (isHost
         ? 'Rematch returns everyone to the lobby.'
         : 'Waiting for the host to start a rematch…');
     }
+    this.elMpRematch.querySelector('small').textContent = solo ? 'RACE AGAIN' : 'BACK TO LOBBY';
+    this.elMpRematch.disabled = false;
+    this.elMpRematch.classList.remove('off');
     if (this.elMpRematch) this.elMpRematch.classList.toggle('hidden', !isHost);
     this.elMpResults.classList.remove('hidden');
   }
@@ -900,6 +919,9 @@ export class Hud {
   // Called every rendered frame with the reused `info` object.
   setCombat(game) {
     this.combat = game;
+    if (game?.session) {
+      for (const p of game.session.race.players) game.players[p.num].marker = hex(racerColour(p.colour).body);
+    }
     this.combatRevision = -1;
     this.threat = null;
     this.shieldLeft = 0;
