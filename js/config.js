@@ -10,7 +10,7 @@ export const CONFIG = {
 
   car: {
     // Auto-throttle
-    topSpeed: 39.6,           // m/s (~143 km/h); v0.3 was 36
+    topSpeed: 36,             // m/s (~130 km/h); Round 2 rebalance (v0.4-v0.6.0 were 39.6)
     accel: 19,                // m/s^2 at standstill, tapers near top speed
     brakeDecel: 32,           // m/s^2 when braking without steering
     reverseMaxSpeed: 9,       // m/s
@@ -52,6 +52,7 @@ export const CONFIG = {
     wallHitSpeed: 2.2,        // normal impact speed (m/s) that counts as a hit
     wallScrapeDrag: 12,       // m/s^2 bled off while scraping a wall at speed
     wallScrapeMinSpeed: 12,   // scrape drag fades below this speed so walls never stop the car dead
+    bargeDecay: 5.5,          // 1/s decay of a Shockwave shove (~4 m displacement at shoveSpeed 24)
   },
 
   camera: {
@@ -119,10 +120,21 @@ export const CONFIG = {
   // Racing combat. Distances in metres and durations in seconds unless specified.
   combat: {
     slots: 3, pickupRadius: 2.35, refill: 3, swipePx: 28,
+    pickupIconScale: 4.6,      // world size of pickup badges (readable from 100 m)
     shieldSeconds: 5, warningSeconds: 1.4, warningWidth: 4, warningHold: 0.35, vibrationMs: 65,
+    hitHold: 1,                // slowed speed cap hold after a normal hit
     poolSize: 96, reportGrace: 1.5,
-    missile: { damage: 35, speed: 75, radius: 1.85, lifetime: 70, seekRange: 38, lateralSpeed: 30 },
-    mine: { damage: 40, lifetime: 30, radius: 1.85, drop: 3.5, throw: 28, flight: 0.46, height: 4 },
+    nitro: { time: 2, speed: 17, accel: 16 },
+    repair: { heal: 50 },
+    missile: { damage: 35, slow: 0.4, protect: 1.5, speed: 75, radius: 1.85, lifetime: 70, seekRange: 38, lateralSpeed: 30 },
+    bolts: { damage: 15, count: 3, slow: 0.15, speed: 70, radius: 1.7, lifetime: 1.6 },
+    mine: { damage: 40, slow: 0.6, protect: 1.5, lifetime: 30, radius: 1.85, drop: 3.5, throw: 28, flight: 0.46, height: 4 },
+    shockwave: { damage: 15, slow: 0.25, radius: 10, active: 0.18, shoveSpeed: 24 },
+    storm: {
+      damage: 25, slow: 0.4, hold: 2, protect: 1.5, warning: 1.2, active: 0.3,
+      laneShare: 0.58, radiusShare: 0.165, minLead: 14, maxLead: 58,
+    },
+    catchUp: { maxShare: 0.1, zeroWithin: 25, fullAt: 150 },
     interceptRadius: 1.45, drawDistance: 180, effectGain: 0.16, soundRange: 55,
     targets: [
       { start: 65, speed: 19, lane: 0 },
@@ -244,8 +256,8 @@ export const CONFIG = {
     sunElevation: 0.075,
     sunAzimuth: [-0.78, -0.62], // direction of the low sun (x, z)
     // Shortcut guidance (metres / seconds at top speed).
-    shortcutSignLead: 138,    // warning gantry this far before the fork (3.48 s at 39.6 m/s)
-    shortcutArrowLead: 120,   // road arrows start this far before the fork (3.03 s)
+    shortcutSignLead: 138,    // warning gantry this far before the fork (3.83 s at 36 m/s)
+    shortcutArrowLead: 120,   // road arrows start this far before the fork (3.33 s)
     shortcutArrowEvery: 9,
     shortcutRoadFade: 16,     // metallic road tint fades in/out over this length at the mouths
     shortcutGateInset: 48,    // lit entrance gate sits this far along the shortcut (clear of the main road)

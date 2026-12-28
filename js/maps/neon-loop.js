@@ -4,12 +4,13 @@
 const NEON_LOOP = {
   id: 'neon-loop',
   name: 'Neon Loop',
-  trackVersion: 3,
+  trackVersion: 4,
   track: {
     // Closed loop, driven in list order. x, z in metres.
     // v3: the east loop is longer and rounder so clean main laps run ~54 s at
     // the higher v0.4 top speed; the west sweeper and shortcut region are
-    // unchanged in shape.
+    // unchanged in shape. v4: same layout, new best-lap key for the v0.6.1
+    // 36 m/s top speed.
     controlPoints: [
       [-130, 125], [-55, 125], [20, 125], [95, 120],
       // Turn 1 sweeper and long east loop
@@ -37,18 +38,18 @@ const NEON_LOOP = {
     // A shortcut row uses distance from its own entrance.
     pickups: [
       [45, 'shield', 'missile', 'mine'],
-      [183, 'missile', 'mine', 'shield'],
-      [340, 'mine', 'shield', 'missile'],
-      [520, 'shield', 'missile', 'mine'],
-      [705, 'mine', 'shield', 'missile'],
-      [880, 'missile', 'mine', 'shield'],
-      [1050, 'shield', 'missile', 'mine'],
-      [1240, 'mine', 'shield', 'missile'],
-      [1410, 'missile', 'mine', 'shield'],
-      [1610, 'shield', 'missile', 'mine'],
-      [1800, 'missile', 'mine', 'shield'],
-      [170, 'mine', 'shield', 'missile', 'shortcut'],
-      [2010, 'mine', 'shield', 'missile'],
+      [183, 'missile', 'bolts', 'nitro'],
+      [340, 'mine', 'shield', 'repair'],
+      [520, 'bolts', 'nitro', 'shockwave'],
+      [705, 'storm', 'repair', 'missile'],
+      [880, 'shockwave', 'bolts', 'shield'],
+      [1050, 'nitro', 'storm', 'mine'],
+      [1240, 'repair', 'shockwave', 'bolts'],
+      [1410, 'missile', 'mine', 'nitro'],
+      [1610, 'shield', 'storm', 'repair'],
+      [1800, 'shockwave', 'missile', 'bolts'],
+      [170, 'nitro', 'mine', 'shield', 'shortcut'],
+      [2010, 'storm', 'shield', 'mine'],
     ],
     pickupSpacing: 4.7,
     shortcutPickupSpacing: 3.55,
