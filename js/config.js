@@ -52,7 +52,7 @@ export const CONFIG = {
     wallHitSpeed: 2.2,        // normal impact speed (m/s) that counts as a hit
     wallScrapeDrag: 12,       // m/s^2 bled off while scraping a wall at speed
     wallScrapeMinSpeed: 12,   // scrape drag fades below this speed so walls never stop the car dead
-    bargeDecay: 5.5,          // 1/s decay of a Shockwave shove (~4 m displacement at shoveSpeed 24)
+    bargeDecay: 5.5,          // 1/s decay of a Shockwave shove (~9.1 m at 60 Hz for shoveSpeed 48)
   },
 
   camera: {
@@ -120,7 +120,8 @@ export const CONFIG = {
   // Racing combat. Distances in metres and durations in seconds unless specified.
   combat: {
     slots: 3, pickupRadius: 2.35, refill: 3, swipePx: 28,
-    pickupIconScale: 4.6,      // world size of pickup badges (readable from 100 m)
+    pickupIconScale: 5.2,      // world size of pickup badges (readable from 100 m)
+    pickupIconHeight: 2.9, pickupRingScale: 2.0,
     shieldSeconds: 5, warningSeconds: 1.4, warningWidth: 4, warningHold: 0.35, vibrationMs: 65,
     hitHold: 1,                // slowed speed cap hold after a normal hit
     poolSize: 96, reportGrace: 1.5,
@@ -129,10 +130,11 @@ export const CONFIG = {
     missile: { damage: 35, slow: 0.4, protect: 1.5, speed: 75, radius: 1.85, lifetime: 70, seekRange: 38, lateralSpeed: 30 },
     bolts: { damage: 15, count: 3, slow: 0.15, speed: 70, radius: 1.7, lifetime: 1.6 },
     mine: { damage: 40, slow: 0.6, protect: 1.5, lifetime: 30, radius: 1.85, drop: 3.5, throw: 28, flight: 0.46, height: 4 },
-    shockwave: { damage: 15, slow: 0.25, radius: 10, active: 0.18, shoveSpeed: 24 },
+    shockwave: { damage: 15, slow: 0.25, radius: 10, active: 0.18, shoveSpeed: 48 },
     storm: {
       damage: 25, slow: 0.4, hold: 2, protect: 1.5, warning: 1.2, active: 0.3,
-      laneShare: 0.58, radiusShare: 0.165, minLead: 14, maxLead: 58,
+      count: 3, poolSize: 16, laneShare: 0.58, radiusShare: 0.19, minRadius: 1.2,
+      minLead: 14, maxLead: 58, warnRange: 130,
     },
     catchUp: { maxShare: 0.1, zeroWithin: 25, fullAt: 150 },
     interceptRadius: 1.45, drawDistance: 180, effectGain: 0.16, soundRange: 55,

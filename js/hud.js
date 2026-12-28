@@ -916,6 +916,7 @@ export class Hud {
         button.querySelector('path').setAttribute('d', item?.path || '');
         button.style.setProperty('--item', item?.colour || '');
         button.setAttribute('aria-label', p.slots[i] || 'Empty slot');
+        button.dataset.count = p.slots[i] === 'bolts' ? String(p.charges?.[i] || 0) : '';
         button.classList.toggle('chosen', p.selected === i && !!item);
       }
       this.elFire.style.setProperty('--item', ITEMS[p.slots[p.selected]]?.colour || '');

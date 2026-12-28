@@ -1480,6 +1480,7 @@ function buildCar(tex) {
   return {
     root, body, wheels, bodyMat, accentMat, darkMat, glassMat, rimMat, glowMat, headMat, tailMat,
     tail, flameMat, flames, exhaustGlows, underglowMat, spinAngle: 0, boostVisible: false,
+    flameBase: 0x14f1ff, flameNitro: false,
     cockpit, wheelSpin, exterior, driverWheel: 0,
   };
 }
@@ -1805,7 +1806,38 @@ export class Renderer {
     car.rimMat.color.setHex(c.accent);
     car.rimMat.emissive.setHex(c.glow);
     car.underglowMat.color.setHex(c.glow);
+    car.flameBase = c.glow;
+    car.flameNitro = false;
     car.flameMat.color.setHex(c.glow);
+  }
+
+  // Shared exhaust flame visuals for the local car and remote rivals.
+  // Nitro burns longer, wider and bright cyan so rivals can spot it.
+  _updateBoostVisual(car, pose, num) {
+    const boosting = !!pose.boosting;
+    const nitro = boosting && !!pose.nitro;
+    if (nitro !== car.flameNitro) {
+      car.flameNitro = nitro;
+      car.flameMat.color.setHex(nitro ? 0x9ff6ff : car.flameBase);
+    }
+    if (boosting !== car.boostVisible) {
+      car.boostVisible = boosting;
+      car.flames[0].visible = boosting;
+      car.flames[1].visible = boosting;
+    }
+    const t = this.time || 0;
+    if (boosting) {
+      const flick = 0.82 + 0.26 * Math.sin(t * (nitro ? 93 : 67) + num) + 0.12 * Math.sin(t * 41 + 1.3);
+      const long = nitro ? 1.55 : 1, wide = nitro ? 1.2 : 1;
+      car.flames[0].scale.set(wide, wide, flick * long);
+      car.flames[1].scale.set(wide, wide, flick * long * 0.94);
+      const pulse = (nitro ? 1.65 : 1.35) + 0.25 * Math.sin(t * 50);
+      car.exhaustGlows[0].scale.setScalar(pulse);
+      car.exhaustGlows[1].scale.setScalar(pulse);
+    } else {
+      car.exhaustGlows[0].scale.setScalar(1);
+      car.exhaustGlows[1].scale.setScalar(1);
+    }
   }
 
   setCarColor(index) {
@@ -1908,23 +1940,7 @@ export class Renderer {
     car.wheelSpin.rotation.z = -st.steer * 2.1;
     const braking = !!st.braking || st.speed < -0.1;
     car.tailMat.color.setHex(braking ? 0xff9ec0 : 0xe01f4c);
-    const boosting = !!st.boosting;
-    if (boosting !== car.boostVisible) {
-      car.boostVisible = boosting;
-      car.flames[0].visible = boosting;
-      car.flames[1].visible = boosting;
-    }
-    if (boosting) {
-      const flick = 0.82 + 0.26 * Math.sin((this.time || 0) * 67 + rig.num) + 0.12 * Math.sin((this.time || 0) * 41 + 1.3);
-      car.flames[0].scale.set(1, 1, flick);
-      car.flames[1].scale.set(1, 1, flick * 0.94);
-      const pulse = 1.35 + 0.25 * Math.sin((this.time || 0) * 50);
-      car.exhaustGlows[0].scale.setScalar(pulse);
-      car.exhaustGlows[1].scale.setScalar(pulse);
-    } else {
-      car.exhaustGlows[0].scale.setScalar(1);
-      car.exhaustGlows[1].scale.setScalar(1);
-    }
+    this._updateBoostVisual(car, st, rig.num);
   }
 
   // Remote cars: shared predicted pose (MpSession.sampleRemote), wreck burst,
@@ -2146,23 +2162,7 @@ export class Renderer {
     const braking = pose.braking || pose.speed < -0.1;
     car.tailMat.color.setHex(braking ? 0xff9ec0 : 0xe01f4c);
 
-    const boosting = !!pose.boosting;
-    if (boosting !== car.boostVisible) {
-      car.boostVisible = boosting;
-      car.flames[0].visible = boosting;
-      car.flames[1].visible = boosting;
-    }
-    if (boosting) {
-      const flick = 0.82 + 0.26 * Math.sin(this.time * 67) + 0.12 * Math.sin(this.time * 41 + 1.3);
-      car.flames[0].scale.set(1, 1, flick);
-      car.flames[1].scale.set(1, 1, flick * 0.94);
-      const pulse = 1.35 + 0.25 * Math.sin(this.time * 50);
-      car.exhaustGlows[0].scale.setScalar(pulse);
-      car.exhaustGlows[1].scale.setScalar(pulse);
-    } else {
-      car.exhaustGlows[0].scale.setScalar(1);
-      car.exhaustGlows[1].scale.setScalar(1);
-    }
+    this._updateBoostVisual(car, pose, 0);
   }
 
   _idleCamera(dt, pose) {
@@ -2491,9 +2491,13 @@ export class Renderer {
       acc.wall = 0;
     }
 
-    // Boost trail from the exhausts.
+    // Boost trail from the exhausts (bright cyan and denser during Nitro).
     if (pose.boosting && speedAbs > 4) {
-      acc.boost += dt * 70 * fxK;
+      const nitro = !!pose.nitro;
+      const cr = nitro ? 0.55 : tc.r * 1.1 + gm.r * 0.8;
+      const cg = nitro ? 0.98 : tc.g * 1.1 + gm.g * 0.8;
+      const cb = nitro ? 1.2 : tc.b * 1.1 + gm.b * 0.8;
+      acc.boost += dt * (nitro ? 95 : 70) * fxK;
       while (acc.boost >= 1) {
         acc.boost -= 1;
         acc.flip ^= 1;
@@ -2505,8 +2509,7 @@ export class Renderer {
           -fx * (4 + Math.random() * 3) + (Math.random() - 0.5) * 1.6,
           0.3 + Math.random() * 1.2,
           -fz * (4 + Math.random() * 3) + (Math.random() - 0.5) * 1.6,
-          tc.r * 1.1 + gm.r * 0.8, tc.g * 1.1 + gm.g * 0.8, tc.b * 1.1 + gm.b * 0.8,
-          0.22 + Math.random() * 0.2, 2.6, -1.5
+          cr, cg, cb, 0.22 + Math.random() * 0.2, 2.6, -1.5
         );
       }
     } else {

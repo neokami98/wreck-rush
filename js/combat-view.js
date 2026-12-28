@@ -46,6 +46,7 @@ export class CombatView {
     this.group = new THREE.Group();
     renderer.scene.add(this.group);
     this.transform = new THREE.Object3D();
+    this.refresh = true;
     this.icons = {};
     for (const [key, item] of Object.entries(ITEMS)) this.icons[key] = badge(item);
     const sprite = () => {
@@ -53,11 +54,14 @@ export class CombatView {
       this.group.add(obj);
       return obj;
     };
+    const iconScale = C.pickupIconScale || 4.6;
+    this.iconY = C.pickupIconHeight || 2.9;
+    this.ringScale = C.pickupRingScale || 2;
     this.spots = game.pickups.map(p => {
       const icon = sprite();
       icon.material = this.icons[p.kind];
-      icon.scale.setScalar(2.5);
-      icon.position.set(p.x, 1.55, p.z);
+      icon.scale.setScalar(iconScale);
+      icon.position.set(p.x, this.iconY, p.z);
       return icon;
     });
     this.rings = batch(this.group, new THREE.RingGeometry(0.93, 1, 20), 0xffffff, this.spots.length);
@@ -81,6 +85,14 @@ export class CombatView {
     this.rockets = batch(this.group, new THREE.ConeGeometry(.32, 1.55, 7).rotateX(Math.PI / 2), 0xffecf1, C.poolSize);
     this.trails = batch(this.group, new THREE.ConeGeometry(.29, 4, 6).rotateX(-Math.PI / 2).translate(0, 0, -2.6),
       0xff205c, C.poolSize, .9);
+    this.bolts = batch(this.group, new THREE.ConeGeometry(.17, 1.3, 6).rotateX(Math.PI / 2), 0xfff06a, C.poolSize);
+    this.boltTrails = batch(this.group, new THREE.ConeGeometry(.14, 3.2, 5).rotateX(-Math.PI / 2).translate(0, 0, -2),
+      0xffc933, C.poolSize, .85);
+    this.shockRings = batch(this.group, new THREE.RingGeometry(.9, 1, 32), 0xd9b8ff, C.poolSize, .9);
+    const stormCount = (C.storm && C.storm.poolSize) || 12;
+    this.stormFills = batch(this.group, new THREE.CircleGeometry(1, 24), 0x8f7bff, stormCount, .26);
+    this.stormRings = batch(this.group, new THREE.RingGeometry(.86, 1, 28), 0xb9a6ff, stormCount, .95);
+    this.stormBolts = batch(this.group, new THREE.CylinderGeometry(.18, .55, 7.5, 6), 0xe8e0ff, stormCount, .95);
   }
 
   impact(x, z, blocked, local) {
@@ -114,10 +126,10 @@ export class CombatView {
       const dx = p.x - car.x, dz = p.z - car.z;
       const visible = p.ready <= now && dx * dx + dz * dz < limit;
       if (visible !== icon.visible || this.refresh) {
-        this._put(this.rings, i, p.x, .075, p.z, -Math.PI / 2, 0, visible ? 1.16 : 0);
+        this._put(this.rings, i, p.x, .075, p.z, -Math.PI / 2, 0, visible ? this.ringScale : 0);
         icon.visible = visible;
       }
-      if (visible) icon.position.y = 1.55 + .14 * Math.sin(now * 3 + (i % 3));
+      if (visible) icon.position.y = this.iconY + .2 * Math.sin(now * 3 + (i % 3));
     }
     this.refresh = false;
     for (let i = 0; i < game.players.length; i++) {
@@ -139,11 +151,11 @@ export class CombatView {
         sprite.material = material;
         sprite.position.copy(root.position);
         sprite.position.y += 3.08;
-        sprite.position.addScaledVector(this.transform.position.setFromMatrixColumn(r.camera.matrixWorld, 0), (j - 1) * .78);
-        sprite.scale.setScalar(.91);
+        sprite.position.addScaledVector(this.transform.position.setFromMatrixColumn(r.camera.matrixWorld, 0), (j - 1) * .86);
+        sprite.scale.setScalar(1);
       }
     }
-    let mines = 0, rockets = 0;
+    let mines = 0, rockets = 0, bolts = 0, shock = 0;
     for (let i = 0; i < game.shots.length; i++) {
       const s = game.shots[i];
       if (!s.active || s.hidden || s.claimed) continue;
@@ -152,6 +164,15 @@ export class CombatView {
       if (s.kind === 'mine') {
         this._put(this.mines, mines, s.x, .24 + s.height, s.z, 0, now, 1);
         this._put(this.pulses, mines++, s.x, .46 + s.height, s.z, -Math.PI / 2, 0, .95 + .23 * Math.sin(now * 9));
+      } else if (s.kind === 'shockwave') {
+        const age = now - (s.born ?? s.at);
+        if (age < 0 || age > C.shockwave.active) continue;
+        const u = Math.min(1, age / C.shockwave.active);
+        const rad = Math.max(.4, C.shockwave.radius * (0.12 + 0.88 * u));
+        this._put(this.shockRings, shock++, s.x, .12, s.z, -Math.PI / 2, 0, rad);
+      } else if (s.kind === 'bolts') {
+        this._put(this.bolts, bolts, s.x, 1.05, s.z, 0, s.yaw, 1);
+        this._put(this.boltTrails, bolts++, s.x, 1.05, s.z, 0, s.yaw, 1);
       } else {
         this._put(this.rockets, rockets, s.x, 1, s.z, 0, s.yaw, 1);
         this._put(this.trails, rockets++, s.x, 1, s.z, 0, s.yaw, 1);
@@ -159,5 +180,32 @@ export class CombatView {
     }
     this.mines.count = this.pulses.count = mines;
     this.rockets.count = this.trails.count = rockets;
+    this.bolts.count = this.boltTrails.count = bolts;
+    this.shockRings.count = shock;
+
+    let fills = 0, rings = 0, strikes = 0;
+    const patches = game.patches;
+    if (patches) {
+      for (let i = 0; i < patches.length; i++) {
+        const q = patches[i];
+        if (!q.active) continue;
+        const dx = q.x - car.x, dz = q.z - car.z;
+        if (dx * dx + dz * dz > limit) continue;
+        if (now < q.warnUntil) {
+          const pulse = 1 + .05 * Math.sin(now * 9 + i * 1.7);
+          const rad = q.r * pulse;
+          this._put(this.stormFills, fills++, q.x, .06, q.z, -Math.PI / 2, 0, rad);
+          this._put(this.stormRings, rings++, q.x, .09, q.z, -Math.PI / 2, 0, rad);
+        } else if (now <= q.end) {
+          const u = Math.min(1, (now - q.warnUntil) / Math.max(.01, q.end - q.warnUntil));
+          this._put(this.stormFills, fills++, q.x, .06, q.z, -Math.PI / 2, 0, q.r * 1.1);
+          this._put(this.stormRings, rings++, q.x, .09, q.z, -Math.PI / 2, 0, q.r * (1 + .35 * u));
+          this._put(this.stormBolts, strikes++, q.x, 3.9, q.z, 0, now * 14 + i, 1);
+        }
+      }
+    }
+    this.stormFills.count = fills;
+    this.stormRings.count = rings;
+    this.stormBolts.count = strikes;
   }
 }

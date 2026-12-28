@@ -313,6 +313,28 @@ export class AudioEngine {
     } else if (kind === 'impact') {
       this._tone('triangle', 140, 36, t, 0.35, g * 2, { dest });
       this._noise(t, 0.32, g * 2, { dest, type: 'lowpass', freq: 2600, freqEnd: 160 });
+    } else if (kind === 'block') {
+      this._tone('triangle', 1500, 700, t, 0.13, g * 1.2, { dest, filter: 3200 });
+      this._tone('sine', 2400, 1800, t + 0.02, 0.09, g * 0.5, { dest });
+    } else if (kind === 'shield') {
+      this._tone('sine', 420, 980, t, 0.22, g, { dest });
+      this._tone('triangle', 640, 1280, t + 0.05, 0.2, g * 0.6, { dest });
+    } else if (kind === 'nitro') {
+      this._noise(t, 0.5, g * 0.8, { dest, type: 'bandpass', freq: 420, freqEnd: 3200, q: 1.1 });
+      this._tone('sawtooth', 130, 760, t, 0.42, g * 0.7, { dest, filter: 1800 });
+    } else if (kind === 'repair') {
+      this._tone('sine', 620, 920, t, 0.12, g, { dest });
+      this._tone('sine', 920, 1380, t + 0.08, 0.18, g * 0.85, { dest });
+    } else if (kind === 'bolts') {
+      this._tone('square', 1600, 240, t, 0.09, g * 0.75, { dest, filter: 2600 });
+      this._noise(t, 0.07, g * 0.6, { dest, type: 'highpass', freq: 1800 });
+    } else if (kind === 'shockwave') {
+      this._tone('sine', 140, 38, t, 0.36, g * 1.7, { dest });
+      this._noise(t, 0.34, g * 1.2, { dest, type: 'bandpass', freq: 520, freqEnd: 120, q: 0.8 });
+    } else if (kind === 'storm') {
+      this._noise(t, 0.12, g * 1.1, { dest, type: 'highpass', freq: 2400 });
+      this._tone('sawtooth', 2600, 120, t, 0.16, g * 0.65, { dest, filter: 2200 });
+      this._noise(t + 0.08, 0.55, g * 1.6, { dest, type: 'lowpass', freq: 1600, freqEnd: 110 });
     } else if (kind === 'pickup') {
       this._tone('sine', 580, 1450, t, 0.13, g, { dest });
     } else {

@@ -227,6 +227,15 @@ export class Car {
     }
   }
 
+  // Ticks combat hit timers. Called by step() and by non-physics car drivers.
+  tickStatus(dt) {
+    if (this.slowTime > 0) {
+      this.slowTime = Math.max(0, this.slowTime - dt);
+      if (this.slowTime === 0) this.slowShare = 0;
+    }
+    if (this.attackProtect > 0) this.attackProtect = Math.max(0, this.attackProtect - dt);
+  }
+
   // Ticks protection and respawn timers. Returns 'respawned' on the step the
   // car is placed back on the track, otherwise null.
   updateHealth(dt, track, H = CONFIG.multiplayer.health) {
@@ -309,11 +318,7 @@ export class Car {
     this.prevS = this.s;
 
     // Hit timers tick on the fixed step so prediction matches live play.
-    if (this.slowTime > 0) {
-      this.slowTime = Math.max(0, this.slowTime - dt);
-      if (this.slowTime === 0) this.slowShare = 0;
-    }
-    if (this.attackProtect > 0) this.attackProtect = Math.max(0, this.attackProtect - dt);
+    this.tickStatus(dt);
 
     // 1. Smooth steering toward the target.
     const target = clamp(input.steer || 0, -1, 1);

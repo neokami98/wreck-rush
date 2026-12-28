@@ -4,7 +4,7 @@ import { Car } from '../js/car.js';
 import { Track } from '../js/track.js';
 import map from '../js/maps/neon-loop.js';
 import { MpSession } from '../js/modes/mp.js';
-import { ContactResolver } from '../js/modes/mp-rules.js';
+import { ContactResolver, encodeState, decodeState, RemoteTrack, packFlags } from '../js/modes/mp-rules.js';
 
 const track = new Track(map.track);
 const dt = 1 / 60;
@@ -160,3 +160,79 @@ for (let i = 0; i < 120; i++) {
 }
 assert(hit && escaped && minSpeed > 5);
 console.log('Wall squeeze: stayed inside, escaped, minimum', minSpeed.toFixed(1), 'm/s');
+
+// Round 2: remote-car prediction error while slowed by a hit and during a
+// Nitro burst. Seeded two-hop fast states (25 Hz, 30% loss per hop) against a
+// car driven on a straight so only the speed cap differs.
+const flat = {
+  halfWidth: 50, length: 100000,
+  gridPose(o) { o.x = 0; o.z = 0; o.yaw = 0; return o; },
+  projectInto(x, z, out) {
+    out.s = z; out.cx = 0; out.cz = z; out.tx = 0; out.tz = 1; out.nx = 1; out.nz = 0;
+    out.lateral = x; out.halfWidth = this.halfWidth; out.segTx = 0; out.segTz = 1;
+    return out;
+  },
+  wrapS(s) { return s; },
+  deltaS(a, b) { return b - a; },
+};
+function predictError(mode, rtt, loss) {
+  let seed = 4242 + rtt + (mode === 'slow' ? 1 : 2), seq = 0, sendAcc = 0;
+  const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32;
+  const queue = [], tr = new RemoteTrack(), out = {};
+  const truth = new Car();
+  truth.reset(flat);
+  truth.speed = 36;
+  let lastHostSeq = -1, lastHostT = -1;
+  function postHop(hop, arr, time) {
+    if (random() < loss) return;
+    const at = timeNow + rtt * (0.15 + random() * 0.2);
+    queue.push({ at, run() {
+      if (hop === 0) {
+        // Host accepts in-order states and forwards with original timestamps.
+        if (arr[1] <= lastHostSeq || arr[12] < lastHostT) return;
+        lastHostSeq = arr[1]; lastHostT = arr[12];
+        postHop(1, arr, timeNow);
+      } else tr.push(decodeState(arr), timeNow);
+    } });
+  }
+  let timeNow = 0;
+  const win = { base: { e: 0, max: 0, n: 0 }, active: { e: 0, max: 0, n: 0 } };
+  const i0 = 60, endWindow = mode === 'slow' ? i0 + 60 : i0 + 120;
+  for (let i = 0; i < 240; i++) {
+    timeNow = i * 1000 * dt;
+    while (queue.length) {
+      let k = -1;
+      for (let q = 0; q < queue.length; q++) if (queue[q].at <= timeNow && (k < 0 || queue[q].at < queue[k].at)) k = q;
+      if (k < 0) break;
+      queue.splice(k, 1)[0].run();
+    }
+    if (i === i0) {
+      if (mode === 'slow') truth.applyHit(0.4, 1, 1.5);
+      else truth.applyNitro(2);
+    }
+    truth.step(dt, { steer: 0 }, flat);
+    sendAcc += dt;
+    if (sendAcc >= 1 / 25 - 1e-9) {
+      sendAcc -= 1 / 25;
+      const st = {
+        x: truth.x, z: truth.z, yaw: truth.yaw, speed: truth.speed, steer: truth.steer,
+        slip: truth.slipAngle, health: 100, s: truth.z, lapsDone: 0, boostTime: truth.boostTime,
+        kickX: 0, kickZ: 0, pendingX: 0, pendingZ: 0, pendingSpeed: 0, kickTime: 0, railRecovery: 0,
+        slowShare: truth.slowShare, slowTime: truth.slowTime, nitroTime: truth.nitroTime, catchUpShare: 0,
+        drifting: truth.drifting, boosting: truth.boostTime > 0 || truth.nitroTime > 0, braking: false,
+        wrecked: false, protected: false, wall: false, finished: false, started: true, nitro: truth.nitroTime > 0,
+      };
+      st.flags = packFlags(st);
+      postHop(0, encodeState(1, ++seq, st, timeNow, 1000), timeNow);
+    }
+    if (!tr.sample(timeNow, flat, out)) continue;
+    const err = Math.hypot(out.x - truth.x, out.z - truth.z);
+    let w = null;
+    if (i >= 36 && i < i0) w = win.base;
+    else if (i >= i0 + 24 && i <= endWindow) w = win.active;
+    if (w) { w.e += err; w.max = Math.max(w.max, err); w.n++; }
+  }
+  console.log(`${mode} @ ${rtt} ms RTT, ${loss * 100}% loss/hop: prediction error base mean ${(win.base.e / win.base.n).toFixed(2)} m (max ${win.base.max.toFixed(2)}), ${mode} mean ${(win.active.e / win.active.n).toFixed(2)} m (max ${win.active.max.toFixed(2)})`);
+  assert(win.active.e / win.active.n < 2.5 && win.active.max < 8);
+}
+for (const rtt of [50, 150, 300]) for (const mode of ['slow', 'nitro']) predictError(mode, rtt, 0.30);

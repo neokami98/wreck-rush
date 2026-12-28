@@ -379,6 +379,17 @@ body:not(.playing) #brake-button {
   aspect-ratio: 1;
 }
 body.playing:not(.paused) #combat-controls button { pointer-events: auto; }
+#slots button { position: relative; }
+#slots button[data-count]:not([data-count=""])::after {
+  content: attr(data-count);
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font: 800 10px/1 system-ui;
+  color: #fff;
+  text-shadow: 0 0 5px currentColor;
+  pointer-events: none;
+}
 #slots svg {
   width: clamp(21px, 6vmin, 34px);
   fill: none;
