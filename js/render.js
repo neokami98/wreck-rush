@@ -1261,6 +1261,35 @@ function buildScenery(scene, track) {
 
 // ------------------------------------------------------------ car and FX
 
+// All rigid exterior pieces share the body transform. Bake opaque pieces
+// once per material, leaving animated exhausts, wheels and cockpit separate.
+function batchBody(body) {
+  const groups = new Map();
+  for (const part of body.children) {
+    const mat = part.material;
+    if (mat.transparent) continue;
+    if (!groups.has(mat)) groups.set(mat, []);
+    groups.get(mat).push(part);
+  }
+  for (const [material, parts] of groups) {
+    if (parts.length < 2) continue;
+    const positions = [], normals = [];
+    for (const part of parts) {
+      part.updateMatrix();
+      const src = part.geometry;
+      const geo = src.index ? src.toNonIndexed() : src.clone();
+      geo.applyMatrix4(part.matrix);
+      positions.push(...geo.attributes.position.array);
+      normals.push(...geo.attributes.normal.array);
+      body.remove(part);
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    body.add(new THREE.Mesh(merged, material));
+  }
+}
+
 function buildCar(tex) {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -1334,6 +1363,8 @@ function buildCar(tex) {
   addBox(body, headMat, 0.36, 0.07, 0.07, 0.56, 0.585, 1.955);
   addBox(body, headMat, 0.36, 0.07, 0.07, -0.56, 0.585, 1.955);
   const tail = addBox(body, tailMat, 1.5, 0.075, 0.055, 0, 0.69, -1.985);
+
+  batchBody(body);
 
   // Exhausts, glow discs and boost flames.
   const exhaustGlows = [];
@@ -1945,7 +1976,7 @@ export class Renderer {
 
   // Remote cars: shared predicted pose (MpSession.sampleRemote), wreck burst,
   // low-health smoke and flashing respawn protection.
-  _updateRemotes(dt) {
+  _updateRemotes(dt, pose) {
     const mp = this.mpSession;
     const rigs = this.remoteRigs;
     if (!mp || this.mode !== 'race') {
@@ -1993,7 +2024,17 @@ export class Renderer {
           );
         }
       }
-      rig.car.root.visible = !(st.protected && ((Math.floor(now / 100) & 1) === 1));
+      // A following car can sit between the chase camera and its subject.
+      // Keep the road visible and avoid magnifying labels through the HUD.
+      const dx = st.x - pose.x, dz = st.z - pose.z;
+      const along = dx * Math.sin(pose.yaw) + dz * Math.cos(pose.yaw);
+      const across = dx * Math.cos(pose.yaw) - dz * Math.sin(pose.yaw);
+      const obstructs = this.view !== 'driver' && along < -1 && Math.abs(across) < 1.8;
+      rig.tag.visible = along > 0;
+      const eye = this.camera.position;
+      const size = Math.min(3.1, Math.hypot(st.x - eye.x, st.z - eye.z) * 0.24);
+      rig.tag.scale.set(size, size / 4, 1);
+      rig.car.root.visible = !obstructs && !(st.protected && ((Math.floor(now / 100) & 1) === 1));
       this._placeRemoteCar(rig, st, dt, now);
       if (st.health < H.low && !this.lowFx) {
         rig.smokeAcc += dt * (10 + 14 * (1 - clamp(st.health / H.low, 0, 1)));
@@ -2593,7 +2634,7 @@ export class Renderer {
     this.scenery.lmBeam.material.opacity = 0.075 + 0.03 * Math.sin(time * 2.1);
 
     this._fx(dt, pose);
-    this._updateRemotes(dt);
+    this._updateRemotes(dt, pose);
     this.combatView?.update();
     this._updateSpeedStreaks(dt, pose);
     this.gl.render(this.scene, this.camera);

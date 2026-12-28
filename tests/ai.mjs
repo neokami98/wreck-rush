@@ -229,3 +229,52 @@ for (const delay of [50, 150, 300]) {
   assert.deepEqual(h.race.nums, [0, 4, 5, 6, 7]);
   console.log(delay, 'ms mixed health', hp.join(','), 'both peers, movement loss', lost, '/', sent);
 }
+
+// One spawn generation can only go to one owner. A high-ID wreck must
+// empty all slots and restore a protected, steerable car on the same road.
+{
+  const s = grid(1), game = new Combat(track);
+  s.bots = new Fleet(s, 5);
+  const c = new Car();
+  c.placeOnGrid(track, 0);
+  game.reset(c, s);
+  const spot = game.pickups[1];
+  for (const num of [8, 0, 4]) {
+    game.receive({ op: 'take', num, spot: 1, generation: 0, x: spot.x, z: spot.z }, num);
+  }
+  const bot = s.bots.byNum[8], p = game.players[8];
+  assert.equal(p.slots[0], 'missile');
+  assert.equal(game.players[4].slots[0], null);
+  assert.equal(game.local.slots[0], null);
+  bot.car.applyDamage(100);
+  game.step(dt, dt);
+  assert.ok(p.dead && p.slots.every(x => !x));
+  for (let step = 1; step <= 185; step++) {
+    s.bots.step(dt, game, []);
+    game.step(dt, step * dt);
+  }
+  assert.equal(p.health, 100);
+  assert.ok(bot.car.protectTimer > 1.8 && bot.car.speed > 0);
+  console.log('Mixed pickup contest and protected AI respawn passed.');
+}
+
+// Non-drifting route control with the same pursuit law on both roads.
+let mainLap;
+for (const cut of [false, true]) {
+  const s = grid(1);
+  const b = new Fleet(s, 3).list[0];
+  b.cut = cut;
+  let wall = 0;
+  for (let i = 0; i < 220 / dt && !b.race.finished; i++) {
+    const c = b.car, target = b.aim(20, b.near);
+    const error = c.yaw - Math.atan2(target.x - c.x, target.z - c.z);
+    b.input.steer = Math.atan2(Math.sin(error), Math.cos(error)) * 3;
+    c.step(dt, b.input, track);
+    if (c.wallContact) wall++;
+    b.race.step(dt, c.prevS, c.s);
+  }
+  assert.ok(b.race.finished && wall === 0);
+  if (!cut) mainLap = b.race.lapTimes[1];
+  else assert.ok(mainLap - b.race.lapTimes[1] > 2);
+  console.log(cut ? 'Shortcut' : 'Main', b.race.lapTimes.map(t => t.toFixed(3)), 'wall', wall);
+}

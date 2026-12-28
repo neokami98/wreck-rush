@@ -304,6 +304,20 @@ assert.equal(CONFIG.car.topSpeed, 36);
   console.log(`Caps: clean ${clean.toFixed(2)}, drift boost ${boost.toFixed(2)}, Nitro ${nitro.toFixed(2)}, both ${both.toFixed(2)} m/s`);
 }
 
+// Integrate the speed deficit until the car is back at the clean cap.
+for (const kind of ['bolts', 'shockwave', 'missile', 'storm', 'mine']) {
+  const c = flatCar(CONFIG.car.topSpeed), hit = CONFIG.combat[kind];
+  c.applyHit(hit.slow, hit.hold || CONFIG.combat.hitHold, hit.protect || 0);
+  let lost = 0;
+  const straight = { steer: 0, brake: false };
+  for (let i = 0; i < 120 / dt; i++) {
+    c.step(dt, straight, flat);
+    lost += dt * (1 - c.speed / CONFIG.car.topSpeed);
+  }
+  assert.ok(lost > 0 && lost < 2);
+  console.log(kind, 'speed-only time loss', lost.toFixed(3), 's');
+}
+
 // Hit speed loss: cut now, cancel bursts, hold reduced cap, protection timer.
 {
   const c = flatCar(53);
