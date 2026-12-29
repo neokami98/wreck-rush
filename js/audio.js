@@ -37,8 +37,8 @@ export class AudioEngine {
     this._nextTime = 0;
     this._visBound = false;
     this.awake = false;
-    this.voices = 0;
-    this._ended = () => { this.voices--; };
+    this.effects = new Set();
+    this._ended = event => this.effects.delete(event.target);
   }
 
   // Must be called from a user gesture (tap / click / key press).
@@ -199,11 +199,33 @@ export class AudioEngine {
     } catch { /* autoplay policy */ }
   }
 
-  _reserve(dest) {
-    if (dest === this.musicBus) return true;
-    if (!this.soundOn || document.hidden || this.voices >= (this.remote ? A.remoteVoices : A.voices)) return false;
-    this.voices++;
-    return true;
+  get voices() { return this.effects.size; }
+
+  _canPlay(dest) {
+    return dest === this.musicBus || (this.soundOn && !document.hidden &&
+      this.voices < (this.remote ? A.remoteVoices : A.voices));
+  }
+
+  _trackEffect(source) {
+    this.effects.add(source);
+    source.onended = this._ended;
+  }
+
+  // Suspension freezes scheduled sounds too. Discard the previous race's
+  // tails before resuming the context, keeping the music clock intact.
+  resetRace() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const source of this.effects) {
+      source.disconnect();
+      source.stop(now);
+    }
+    this.effects.clear();
+    for (const node of [this.engineGain, this.harmonicGain, this.driftGain, this.windGain, this.scrapeGain]) {
+      node.gain.cancelScheduledValues(now);
+      node.gain.setValueAtTime(0, now);
+    }
+    this._uacc = 0;
   }
 
   setMusicVolume(v) {
@@ -237,9 +259,9 @@ export class AudioEngine {
 
   _tone(type, f0, f1, t, dur, gain, opts = {}) {
     const ctx = this.ctx;
-    if (!ctx || !this._reserve(opts.dest || this.musicBus)) return;
+    if (!ctx || !this._canPlay(opts.dest || this.musicBus)) return;
     const osc = ctx.createOscillator();
-    if (opts.dest && opts.dest !== this.musicBus) osc.onended = this._ended;
+    if (opts.dest && opts.dest !== this.musicBus) this._trackEffect(osc);
     osc.type = type;
     osc.frequency.setValueAtTime(f0, t);
     if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
@@ -270,9 +292,9 @@ export class AudioEngine {
 
   _noise(t, dur, gain, opts = {}) {
     const ctx = this.ctx;
-    if (!ctx || !this._reserve(opts.dest || this.sfxBus)) return;
+    if (!ctx || !this._canPlay(opts.dest || this.sfxBus)) return;
     const src = ctx.createBufferSource();
-    if (opts.dest !== this.musicBus) src.onended = this._ended;
+    if (opts.dest !== this.musicBus) this._trackEffect(src);
     src.buffer = this.noiseBuf;
     const flt = ctx.createBiquadFilter();
     flt.type = opts.type || 'bandpass';

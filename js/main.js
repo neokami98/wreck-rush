@@ -496,6 +496,7 @@ function boot() {
 
   // ---- state changes
   function resetRace() {
+    audio.resetRace();
     monitor.reset();
     if (combat.test) renderer.setMpSession(null);
     setCombat(false);
@@ -974,6 +975,7 @@ function boot() {
 
   function beginOnlineRace(s, info) {
     if (s !== activeSession) return;
+    audio.resetRace();
     monitor.reset();
     const players = [];
     const src = (info && info.players) || [];
