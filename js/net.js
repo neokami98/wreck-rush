@@ -162,6 +162,7 @@ export class Net {
   _friendly(err) {
     const type = err && err.type;
     if (type === 'browser-incompatible') return 'unsupported';
+    if (type === 'webrtc') return 'direct';
     return 'server';
   }
 
@@ -173,6 +174,7 @@ export class Net {
     const cfg = CONFIG.multiplayer;
     const id = cfg.peerPrefix + code;
     const now = handlers.now || (() => performance.now());
+    const initialDeadline = now() + cfg.joinTimeoutMs * cfg.joinAttempts;
     let registered = false, retryAt = Infinity, deadline = now() + cfg.joinTimeoutMs;
     let delay = cfg.retryMs;
 
@@ -190,7 +192,7 @@ export class Net {
         peer = this._makePeer(id);
       } catch (err) {
         if (registered) schedule();
-        else queueMicrotask(() => handlers.onError?.({ code: err.code || 'nolib', type: err.type }));
+        else queueMicrotask(() => handlers.onError?.({ code: err.code === 'nolib' ? 'nolib' : this._friendly(err) }));
         return;
       }
       this.peer = peer;
@@ -232,6 +234,10 @@ export class Net {
 
     const poll = (visible = false) => {
       if (this.closed) return;
+      if (!registered && now() >= initialDeadline) {
+        handlers.onError?.({ code: 'server' });
+        return;
+      }
       const peer = this.peer;
       if (deadline <= now()) schedule();
       // A suspended signalling socket may still claim to be open. Cycle
@@ -282,13 +288,15 @@ export class Net {
       failed = true;
       if (handlers.onError) handlers.onError(err);
     };
+    handlers.onStage?.('signalling');
     peer.on('open', () => {
-      if (!current()) return;
+      if (!current() || opened) return;
+      handlers.onStage?.('direct');
       let conn;
       try {
         conn = peer.connect(target, { reliable: true, serialization: 'json' });
       } catch (err) {
-        fail({ code: 'server', type: err.type || err.name || 'network' });
+        fail({ code: 'direct', type: 'webrtc' });
         return;
       }
       if (!conn) {
@@ -297,15 +305,20 @@ export class Net {
       }
       const link = new Link(conn);
       this.links.add(link);
+      const pc = conn.peerConnection;
+      pc?.addEventListener?.('iceconnectionstatechange', () => {
+        if (pc.iceConnectionState === 'failed') fail({ code: 'direct', type: 'ice-failed' });
+      });
       link.onClose = () => {
         this.links.delete(link);
-        if (!opened) fail({ code: 'host-closed' });
+        if (!opened) fail({ code: 'direct', type: pc?.iceConnectionState === 'failed' ? 'ice-failed' : 'webrtc' });
         else if (!this.closed && handlers.onClose) handlers.onClose();
       };
-      conn.on('error', err => fail({ code: 'server', type: err.type || err.name || 'webrtc' }));
+      conn.on('error', () => fail({ code: 'direct', type: 'webrtc' }));
       conn.on('open', () => {
         if (!current()) return;
         opened = true;
+        handlers.onStage?.('welcome');
         if (handlers.onOpen) handlers.onOpen(link);
       });
     });

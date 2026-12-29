@@ -96,7 +96,7 @@ function boot() {
   const combat = new Combat(track);
 
   function canUseItems() {
-    return combat.active && !paused && !settingsOpen && !race.finished && !car.wrecked
+    return combat.active && !activeSession?.hold && !paused && !settingsOpen && !race.finished && !car.wrecked
       && (state === 'race' || (state === 'mp' && mp.phase === 'race'));
   }
 
@@ -362,7 +362,15 @@ function boot() {
     }
   }
 
+  function checkAvailability() {
+    // Reset sampling across focus changes.
+    const away = document.hidden || document.body.classList.contains('portrait-lock');
+    if (away) input.clear();
+    activeSession?.setUnavailable(away);
+  }
+
   document.addEventListener('visibilitychange', () => {
+    checkAvailability();
     if (document.hidden) return;
     activeSession?.onVisible();
     if (wantWake) requestWake();
@@ -370,7 +378,9 @@ function boot() {
 
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) activeSession?.leave();
+    else activeSession?.setUnavailable(true);
   });
+  window.addEventListener('pageshow', checkAvailability);
 
   // ---- fullscreen (offered where supported)
   const fsEl = document.documentElement;
@@ -426,6 +436,7 @@ function boot() {
     renderer.resize(window.innerWidth, window.innerHeight);
     const portrait = window.innerHeight > window.innerWidth * 1.05;
     document.body.classList.toggle('portrait-lock', portrait);
+    checkAvailability();
   }
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
@@ -553,20 +564,30 @@ function boot() {
     if (code === 'not-found') return 'No room with that code. Check the code on the host screen.';
     if (code === 'full') return 'That room is full (' + (err.max || CONFIG.multiplayer.maxPlayers) + ' players max).';
     if (code === 'version') {
-      return 'Different game version (host v' + err.hostVersion + ', you v' + err.yourVersion + '). Both phones need v' + VERSION + '.';
+      return 'Different game versions. Both players should reload and check for the same version. You have v' + VERSION + '.';
     }
     if (code === 'timeout') {
       const total = Math.round((CONFIG.multiplayer.joinTimeoutMs * CONFIG.multiplayer.joinAttempts) / 1000);
       return 'No connection after ' + total + ' s. Your network may be blocking a direct connection. Try mobile data.';
     }
-    if (code === 'server') return 'Could not reach the online service (' + (err.type || code) + '). Try mobile data.';
+    if (code === 'server') {
+      const type = ['network', 'disconnected', 'socket-error', 'socket-closed', 'server-error',
+        'invalid-id', 'invalid-key', 'ssl-unavailable', 'timeout'].includes(err.type) ? err.type : 'service error';
+      return 'Signalling failed (' + type + '). Check your connection and retry.';
+    }
+    if (code === 'direct') return (err.type === 'ice-failed' ? 'ICE negotiation failed.' :
+      err.type === 'timeout' ? 'Direct connection timed out.' : 'Direct connection failed.') +
+      ' Check that the host is online. A network may block peer connections. Try another network.';
+    if (code === 'welcome') return 'Connected, but the room did not respond. Ask the host to reopen the game.';
+    if (code === 'unsupported') return 'This browser cannot use WebRTC. Try an updated browser.';
     if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
-    if (code === 'host-closed') return 'Host closed the room.';
+    if (code === 'host-closed') return 'Room connection closed before joining. Check with the host.';
     return 'Could not connect (' + (code || 'error') + '). Try again.';
   }
 
   function hostErrorText(err) {
     const code = err && err.code;
+    if (code === 'unsupported') return joinErrorText(err);
     if (code === 'server') return 'Could not host — the online service is unreachable. Check your connection and try again.';
     if (code === 'nolib') return 'Online play could not load (PeerJS missing). Check your connection and reload.';
     return 'Could not host a room (' + (code || 'error') + '). Try again.';
@@ -669,6 +690,8 @@ function boot() {
   }
 
   function wireSession(s) {
+    s.ticks = () => Math.round(race.raceTime / stepH);
+    s.setUnavailable(document.hidden || document.body.classList.contains('portrait-lock'));
     s.onError = (err) => {
       if (s !== activeSession) return;
       if (s.role === 'guest') {
@@ -693,6 +716,7 @@ function boot() {
       const reason = info && info.reason;
       let msg = 'Host left the room — returned to the menu.';
       if (reason === 'host-silent') msg = 'Host stopped responding — returned to the menu.';
+      else if (reason === 'interrupted') msg = info.message;
       else if (reason === 'removed') msg = info.message || 'Removed from the room.';
       endOnlineToMenu(msg);
     };
@@ -843,9 +867,9 @@ function boot() {
     if (activeSession) return;
     const raw = hud.elJoinCode ? hud.elJoinCode.value : '';
     const code = sanitizeCode(raw);
-    if (code.length !== CONFIG.multiplayer.codeLength) {
+    if (code.length !== CONFIG.multiplayer.codeLength || [...code].some(c => !CONFIG.multiplayer.codeAlphabet.includes(c))) {
       joinProgressKey = '';
-      hud.setJoinStatus('Type the ' + CONFIG.multiplayer.codeLength + '-character room code.', 'info');
+      hud.setJoinStatus('Check the four characters. Codes never use 0, O, 1, I or L.', 'info');
       return;
     }
     const s = new MpSession({ role: 'guest', net: new Net(), track });
@@ -985,15 +1009,18 @@ function boot() {
     s.update();
     if (state !== 'mp' || !mp || s !== activeSession) return;
     const away = s.awaySince == null ? -1 : Math.floor((nowMs - s.awaySince) / 1000);
-    if (mp.away !== away || mp.reconnecting !== s.reconnecting) {
-      mp.away = away;
-      mp.reconnecting = s.reconnecting;
-      hud.setRoomStatus(s.reconnecting ? 'Reconnecting room...' : away < 0 ? ''
-        : 'Host is away - ' + Math.floor(away / 60) + ':' + String(away % 60).padStart(2, '0'));
+    if (s.hold) {
+      hud.setRoomStatus(s.hold.resumeAt ? 'Host back — resuming together…' : 'Host away — race paused');
+      hud.setCountdown('', false, false);
+      mp.countNum = -1;
+      input.clear();
+      return;
     }
+    hud.setRoomStatus(s.reconnecting ? 'Reconnecting room signalling…' : away < 0 ? s.notice
+      : 'Host is away - ' + Math.floor(away / 60) + ':' + String(away % 60).padStart(2, '0'));
 
     if (mp.phase === 'countdown') {
-      const left = mp.atLocal - nowMs;
+      const left = mp.atLocal + (s.race.pausedMs || 0) - nowMs;
       if (left > 0) {
         const num = Math.max(1, Math.min(CONFIG.multiplayer.countdown, Math.ceil(left / 1000)));
         if (num !== mp.countNum) {
@@ -1123,7 +1150,7 @@ function boot() {
     race.step(h, prevS, car.s);
     combat.local.finished = race.finished;
     combat.observe(s.selfNum, car, race.lapTimes.length, race.started);
-    const elapsed = (s.frameTime + s.clockOffset - s.race.startAt) / 1000 - accumulator;
+    const elapsed = (s.frameTime + s.clockOffset - s.race.startAt - (s.race.pausedMs || 0)) / 1000 - accumulator;
     combat.step(h, Math.max(combat.now, elapsed));
     for (let i = 0; i < race.events.length; i++) {
       const ev = race.events[i];
@@ -1304,15 +1331,17 @@ function boot() {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    let dt = (now - last) / 1000;
+    const gap = now - last;
+    let dt = gap / 1000;
     last = now;
     if (!(dt > 0) || dt > CONFIG.physics.maxFrameDt) dt = 0;
     const hidden = document.hidden;
     const portrait = document.body.classList.contains('portrait-lock');
     const realDt = dt;
-    const online = state === 'mp';
+    activeSession?.checkContinuity(gap);
+    let online = state === 'mp';
     const offlineRace = activeSession?.solo;
-    const frozen = hidden || portrait || ((!online || offlineRace) && paused);
+    const frozen = hidden || portrait || activeSession?.hold || ((!online || offlineRace) && paused);
     if (frozen) dt = 0;
     if (offlineRace) soloClock += dt * 1000;
 
@@ -1320,6 +1349,7 @@ function boot() {
     // guest still connecting from the menu also needs its join timeout ticked.
     if (activeSession && (online || activeSession.phase === 'joining')) {
       updateOnline(activeSession.now());
+      online = state === 'mp';
       if (!online) tickJoinProgress(activeSession);
     }
     const mpPhase = mp ? mp.phase : 'lobby';
@@ -1331,7 +1361,7 @@ function boot() {
     if (state === 'race') {
       a.active = !paused && !race.finished && !hidden && !portrait;
     } else if (online) {
-      a.active = mpPhase === 'race' && !(offlineRace && paused) && !hidden && !portrait && !car.wrecked && !race.finished;
+      a.active = mpPhase === 'race' && !frozen && !car.wrecked && !race.finished;
     } else {
       a.active = false;
     }

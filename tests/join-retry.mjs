@@ -639,4 +639,107 @@ for (const phase of ['countdown', 'race']) {
   h.leave();
   assert(g.closed);
 }
-console.log('Room URLs, signalling and silent recovery, away slots, Remove, results, goodbyes and race timeout — ok');
+function racePair(start = true) {
+  const clock = makeClock(), setup = makeHost(clock), h = setup.host, g = player(setup, clock);
+  g.guestPick({ ready: true });
+  assert(h.hostStart());
+  clock.t = start ? 4000 : 500;
+  h.update(); g.update();
+  return { clock, h, g };
+}
+
+for (const start of [false, true]) {
+  const { clock, h, g } = racePair(start);
+  const id = h.race.startAt;
+  h.ticks = () => 81;
+  g.ticks = () => 83;
+  if (start) h.localFinished(60, [60]);
+  const end = h.race.endAt;
+  h.setUnavailable(true);
+  assert(h.hold && g.hold);
+  clock.t += 4000;
+  h.update(); g.update();
+  assert.equal(g.phase, start ? 'race' : 'countdown');
+  h.setUnavailable(false);
+  h.update();
+  assert.equal(h.hold.resumeAt, g.hold.resumeAt);
+  clock.t = h.hold.resumeAt;
+  h.update(); g.update();
+  assert(!h.hold && !g.hold);
+  assert.equal(h.race.startAt, id);
+  assert.equal(h.race.pausedMs, 5500);
+  assert.equal(g.race.pausedMs, 5500);
+  if (!start) {
+    assert.equal(g.race.atLocal, id + 5500);
+    clock.t = g.race.atLocal;
+    h.update(); g.update();
+    assert(h.phase === 'race' && g.phase === 'race');
+  } else assert.equal(h.race.endAt, end + 5500);
+  g.link.send({ t: 'finished', race: id - 1, totalTime: 1 });
+  assert.equal(h.race.finishers.length, start ? 1 : 0);
+  let results = 0;
+  g.onResults = () => results++;
+  h._finishRace();
+  g._onGuestMessage({ t: 'results', race: id, results: [] });
+  assert.equal(results, 1);
+  assert(h.hostRematch());
+  assert.equal(g.phase, 'lobby');
+}
+for (const event of ['skew', 'expiry', 'stall', 'missing ack', 'guest', 'heartbeat']) {
+  const { clock, h, g } = racePair();
+  g.onResults = h.onResults = () => assert.fail('interrupted result');
+  if (event === 'skew') g.ticks = () => 3;
+  if (event === 'guest') g.setUnavailable(true);
+  else if (event === 'stall') h.checkContinuity(2000);
+  else if (event === 'heartbeat') {
+    clock.t += 1900;
+    h.checkContinuity(16);
+  } else {
+    h.setUnavailable(true);
+    if (event === 'missing ack') {
+      g.link.send = () => true;
+      h.setUnavailable(false);
+      h.update();
+      clock.t = h.hold.resumeAt;
+    } else clock.t += 10001;
+    h.update();
+  }
+  assert(!h.hold && !h.race && h.phase === 'lobby', event);
+  assert(g.closed || (!g.race && g.phase === 'lobby'));
+}
+
+// Check the actual PeerJS wrapper without sending diagnostics to a server.
+for (const failure of ['peer-unavailable', 'webrtc', 'ice-failed', 'network', 'browser-incompatible']) {
+  const conn = new EventEmitter(), pc = conn.peerConnection = new EventTarget();
+  class Peer extends EventEmitter {
+    constructor(opts) {
+      super();
+      assert.deepEqual(opts.config.iceServers, [{ urls: 'stun:stun.l.google.com:19302' }]);
+    }
+    connect() { return conn; }
+  }
+  const net = new Net({ peerClass: Peer });
+  let error, stage;
+  net.join('ABCD', { onStage: s => { stage = s; }, onError: e => { error = e; } });
+  assert.equal(stage, 'signalling');
+  net.peer.emit('open');
+  assert.equal(stage, 'direct');
+  if (failure === 'ice-failed') {
+    pc.iceConnectionState = 'failed';
+    pc.dispatchEvent(new Event('iceconnectionstatechange'));
+  } else net.peer.emit('error', { type: failure });
+  assert.equal(error.code, ({ 'peer-unavailable': 'not-found', 'browser-incompatible': 'unsupported',
+    network: 'server' })[failure] || 'direct');
+  net.closeAll();
+}
+for (const stage of ['signalling', 'direct', 'welcome']) {
+  const clock = makeClock(), net = new AttemptNet(r => r.handlers.onStage(stage));
+  const g = new MpSession({ role: 'guest', net, now: clock.now });
+  let error;
+  g.onError = e => { error = e; };
+  g.join('ABCD');
+  advanceTo(g, clock, 60000);
+  assert.equal(error.code, stage === 'signalling' ? 'server' : stage);
+  assert.equal(error.type, 'timeout');
+}
+console.log('Joins, signalling, ICE, Away, resume barrier, interruption, rematch and timeouts passed.');

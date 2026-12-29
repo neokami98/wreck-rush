@@ -59,6 +59,7 @@ function updatePing(link, sample) {
 
 function validState(arr, race) {
   if (!Array.isArray(arr) || (arr.length !== 26 && arr.length !== 28) || arr[13] !== race.startAt) return false;
+  if (arr[12] < race.ignoreBefore) return false;
   for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) return false;
   return true;
 }
@@ -112,6 +113,10 @@ export class MpSession {
     this._retryAt = Infinity;
     this._retryDelay = this.cfg.retryMs;
     this._removed = new Set();
+    this.hold = null;
+    this.unavailable = false;
+    this.notice = '';
+    this.ticks = () => 0;
 
     // Callbacks (assigned by main.js / the simulation):
     this.onHostReady = null;
@@ -204,6 +209,80 @@ export class MpSession {
     return this.phase === 'race' || this.phase === 'countdown';
   }
 
+  // Reliable pause barrier. Each owner stops at its last simulated tick.
+  // Never rewind combat or replay traffic to repair a divergent race.
+  setUnavailable(value) {
+    if (this.closed || this.solo) return;
+    this.unavailable = value;
+    if (!value || !this._racing()) return;
+    if (this.role === 'guest') {
+      this.link?.send({ t: 'away', race: this.race.startAt });
+      this._hostLost('You left the race while away. Rejoin for the next race.', 'interrupted');
+    } else if (this.hold?.resumeAt) this._voidRace();
+    else if (!this.hold) {
+      const now = this.now();
+      this.hold = { since: now, ticks: this.ticks(), pending: new Set(this._guests().map(p => p.num)) };
+      for (const p of this._guests()) p.link.send({ t: 'hold', race: this.race.startAt, since: now });
+    }
+  }
+
+  _guests() {
+    return this.players.filter(p => !p.isHost && !p.waiting && p.link);
+  }
+
+  _voidRace() {
+    if (!this._racing()) return;
+    if (this.role === 'guest') {
+      this.link?.send({ t: 'desync', race: this.race.startAt });
+      this._hostLost('Race interrupted. Host sync lost. Rejoin the room.', 'interrupted');
+      return;
+    }
+    this.notice = 'Race interrupted — no result. Ready up again.';
+    this._resetLobby();
+  }
+
+  // Check from the real game loop, including the first frame after sleep.
+  checkContinuity(gapMs) {
+    if (this.solo || this.closed || !this._racing() || this.hold) return;
+    const cutoff = this.now() - this.cfg.stallMs;
+    if (gapMs > this.cfg.stallMs) return this._voidRace();
+    if (this.role === 'guest') {
+      if (this._hostSeen < cutoff) this._voidRace();
+    } else {
+      let active = false;
+      for (const p of this.players) {
+        if (p.isHost || p.waiting) continue;
+        if (p.lastSeen >= cutoff) return;
+        active = true;
+      }
+      if (active) this._voidRace();
+    }
+  }
+
+  _updateHold(now) {
+    const h = this.hold, hostTime = now + this.clockOffset;
+    if (!h.resumeAt && hostTime - h.since >= this.cfg.silentMs) return this._voidRace();
+    if (this.role === 'host' && !this.unavailable && !h.pending.size && !h.resumeAt) {
+      h.resumeAt = now + this.cfg.resumeLeadMs;
+      h.pending = new Set(this._guests().map(p => p.num));
+      for (const p of this._guests()) p.link.send({
+        t: 'resume', race: this.race.startAt, since: h.since, at: h.resumeAt,
+      });
+    }
+    if (!h.resumeAt || hostTime < h.resumeAt) return;
+    if (h.pending?.size || hostTime - h.resumeAt > this.cfg.maxHoldSkew * CONFIG.physics.step * 1000 ||
+        (this.role === 'guest' && now - this._hostSeen > this.cfg.stallMs)) return this._voidRace();
+    const elapsed = h.resumeAt - h.since;
+    const race = this.race;
+    race.pausedMs = (race.pausedMs || 0) + elapsed;
+    if (race.endAt != null) race.endAt += elapsed;
+    if (race.atLocal != null) race.atLocal += elapsed;
+    race.ignoreBefore = h.resumeAt;
+    for (const p of this.players) p.track?.reset();
+    this.tracks.clear();
+    this.hold = null;
+  }
+
   _isAway(p) {
     return !p.isHost && (!p.link || p.away || this.now() - p.lastSeen > this.cfg.silentMs);
   }
@@ -230,7 +309,7 @@ export class MpSession {
   }
 
   _canStart() {
-    if (this.phase !== 'lobby' || (this.solo ? !this.ai : this.players.length < 2)) return false;
+    if (this.unavailable || this.phase !== 'lobby' || (this.solo ? !this.ai : this.players.length < 2)) return false;
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[i];
       if (p.isHost) continue; // the host starts the race; every guest must be ready
@@ -242,6 +321,7 @@ export class MpSession {
   _lobbyState() {
     return {
       code: this.code,
+      notice: this.notice,
       phase: this.phase,
       selfNum: this.role === 'host' ? 0 : this.selfNum,
       isHost: this.role === 'host',
@@ -266,7 +346,7 @@ export class MpSession {
       const p = this._player(link.num);
       if (this.closed || !p || p.link !== link) return;
       if (!p.confirmed || (this._racing() && !p.waiting)) {
-        this._removePlayer(p.num, 'left');
+        this._removePlayer(p.num, 'silent');
       } else {
         p.link = null;
         p.away = true;
@@ -375,8 +455,22 @@ export class MpSession {
         link.send({ t: 'syncAck', t0: msg.t0, th: this.now() });
         break;
       case 'finished':
-        if (this.phase === 'race' && this.race) {
+        if (this.phase === 'race' && this.race && msg.race === this.race.startAt) {
           this._recordFinish(p.num, Number(msg.totalTime) || 0, Array.isArray(msg.lapTimes) ? msg.lapTimes : []);
+        }
+        break;
+      case 'away':
+      case 'desync':
+      case 'resumeAck':
+      case 'held':
+        if (!this._racing() || p.waiting || msg.race !== this.race.startAt) break;
+        if (msg.t === 'away') this._removePlayer(p.num, 'silent');
+        else if (msg.t === 'desync') this._voidRace();
+        else if (this.hold && this.hold.since === msg.since && msg.t === 'resumeAck') {
+          if (this.hold.resumeAt === msg.at) this.hold.pending.delete(p.num);
+        } else if (this.hold && !this.hold.resumeAt && this.hold.since === msg.since && this.hold.pending.delete(p.num)) {
+          if (msg.phase !== this.phase || !Number.isSafeInteger(msg.ticks) ||
+              Math.abs(msg.ticks - this.hold.ticks) > this.cfg.maxHoldSkew) this._voidRace();
         }
         break;
       case 'leave':
@@ -466,6 +560,7 @@ export class MpSession {
       }
     }
     this.phase = 'countdown';
+    this.notice = '';
     this.race = {
       drivers,
       nums: players.map((p) => p.num),
@@ -580,7 +675,7 @@ export class MpSession {
     const key = Math.min(from, target) * RACER_IDS + Math.max(from, target);
     const last = this._hits.get(key);
     if (previous !== (last?.id || 0)) return;
-    const elapsed = (Math.min(at, this.now()) - race.startAt) / 1000;
+    const elapsed = (Math.min(at, this.now()) - race.startAt - (race.pausedMs || 0)) / 1000;
     const damageAt = last?.damageAt ?? -Infinity;
     const blocked = FLAG.wrecked | FLAG.protected;
     const damage = msg.vulnerable === true && closing >= B.solidSpeed
@@ -606,7 +701,7 @@ export class MpSession {
       this._recordFinish(0, totalTime, lapTimes || []);
     } else if (this.phase === 'race' && !this._finishSent && this.link) {
       this._finishSent = true;
-      this.link.send({ t: 'finished', totalTime, lapTimes: lapTimes || [] });
+      this.link.send({ t: 'finished', race: this.race.startAt, totalTime, lapTimes: lapTimes || [] });
     }
   }
 
@@ -632,7 +727,7 @@ export class MpSession {
       const soon = now + 1500;
       race.endAt = race.endAt == null ? soon : Math.min(race.endAt, soon);
     }
-    const msg = { t: 'finisher', num, place, totalTime, name: p.name };
+    const msg = { t: 'finisher', race: race.startAt, num, place, totalTime, name: p.name };
     for (let i = 0; i < race.nums.length; i++) {
       const n = race.nums[i];
       if (n === 0) continue;
@@ -693,7 +788,7 @@ export class MpSession {
 
   _finishRace() {
     const race = this.race;
-    if (!race || race.over) return;
+    if (!race || race.over || this.hold) return;
     race.over = true;
     this.phase = 'results';
     const s = this._standings();
@@ -713,7 +808,7 @@ export class MpSession {
       });
     }
     race.results = results;
-    const msg = { t: 'results', results };
+    const msg = { t: 'results', race: race.startAt, results };
     for (let i = 0; i < race.nums.length; i++) {
       const n = race.nums[i];
       if (n === 0) continue;
@@ -727,6 +822,11 @@ export class MpSession {
   hostRematch() {
     if (this.role !== 'host' || this.closed || this.phase !== 'results') return false;
     if (this.players.some(p => this._isAway(p))) return false;
+    return this._resetLobby();
+  }
+
+  _resetLobby() {
+    this.hold = null;
     this.phase = 'lobby';
     this.race = null;
     this.bots = null;
@@ -784,6 +884,7 @@ export class MpSession {
     }
     this._presenceChanged();
     this._emit('onRemovePlayer', { num, name: p.name, reason, waiting: !inRace });
+    if (inRace && (this.hold || (!race.drivers.size && !this._guests().length))) this._voidRace();
   }
 
   _closeSoon(link, ms = 160) {
@@ -883,6 +984,7 @@ export class MpSession {
     let room = null;
     try {
       room = this.net.join(this.code, {
+        onStage: stage => { if (current()) this.joinStage = stage; },
         onOpen: (link) => {
           if (this.closed || this._joinToken !== token) {
             try { link.close(); } catch (err) { /* ignore */ }
@@ -918,15 +1020,20 @@ export class MpSession {
 
   _attemptFailed(err) {
     if (this.closed || this.phase !== 'joining') return;
+    if (err?.code === 'timeout' && this.joinStage) err = {
+      code: this.joinStage === 'signalling' ? 'server' : this.joinStage === 'direct' ? 'direct' : 'welcome',
+      type: 'timeout',
+    };
     const code = err?.code;
     const totalEnd = this._joinStart + this.cfg.joinTimeoutMs * this._joinAttempts();
     const service = code === 'server' || code === 'network' || code === 'socket-error'
       || code === 'socket-closed' || code === 'server-error' || code === 'disconnected';
-    if (service) this._serviceError = { code: 'server', type: err.type || code };
+    const transport = service || code === 'direct' || code === 'welcome';
+    if (transport) this._serviceError = { code: service ? 'server' : code, type: err.type || code };
     if (this._resuming) {
       // The host may still be reclaiming its signalling id.
       this._retryLater();
-    } else if (this._serviceError && (service || code === 'timeout' || code === 'host-closed')) {
+    } else if (this._serviceError && (transport || code === 'timeout' || code === 'host-closed')) {
       if (this.now() < totalEnd) this._retryLater();
       else this._failJoin(this._serviceError);
     } else if ((code === 'timeout' || code === 'host-closed')
@@ -1025,6 +1132,8 @@ export class MpSession {
 
   _applyLobby(state) {
     if (!state || !Array.isArray(state.players)) return;
+    this.hold = null;
+    this.notice = state.notice || '';
     this.ai = state.ai || null;
     this.players = state.players.map(clonePlayer);
     this._hostPhase = state.phase || 'lobby';
@@ -1128,6 +1237,8 @@ export class MpSession {
         this._applyLobby(msg.state);
         break;
       case 'start': {
+        if (this.phase !== 'lobby') break;
+        this.notice = '';
         const players = (msg.players || []).map((p) => ({
           num: p.num, name: p.name, colour: p.colour, grid: p.grid, ai: p.ai,
         }));
@@ -1147,6 +1258,20 @@ export class MpSession {
         this.place = 0;
         this.standings = null;
         this._emit('onStart', { atLocal: this.race.atLocal, players, selfNum: this.selfNum });
+        if (this.unavailable) this.setUnavailable(true);
+        break;
+      }
+      case 'hold': {
+        if (!this._racing() || msg.race !== this.race.startAt || this.hold || msg.since <= this.race.ignoreBefore) break;
+        this.hold = { since: msg.since };
+        this.link.send({ t: 'held', race: msg.race, since: msg.since, ticks: this.ticks(), phase: this.phase });
+        break;
+      }
+      case 'resume': {
+        if (this.hold && this.race.startAt === msg.race && this.hold.since === msg.since) {
+          this.hold.resumeAt = msg.at;
+          this.link.send({ t: 'resumeAck', race: msg.race, since: msg.since, at: msg.at });
+        }
         break;
       }
       case 'standings': {
@@ -1161,7 +1286,7 @@ export class MpSession {
         break;
       }
       case 'finisher': {
-        if (!this.race) break;
+        if (!this.race || this.race.startAt !== msg.race || this.race.over) break;
         if (!this.race.finishers.some((f) => f.num === msg.num)) {
           this.race.finishers.push({ num: msg.num, place: msg.place, totalTime: msg.totalTime });
         }
@@ -1171,7 +1296,7 @@ export class MpSession {
         break;
       }
       case 'results': {
-        if (!Array.isArray(msg.results)) break;
+        if (!Array.isArray(msg.results) || !this.race || msg.race !== this.race.startAt || this.race.over) break;
         if (this.race) {
           this.race.over = true;
           this.race.results = msg.results;
@@ -1239,6 +1364,8 @@ export class MpSession {
     if (this.closed) return;
     const now = this.now();
     this.frameTime = now;
+    if (this.hold) this._updateHold(now);
+    if (this.closed) return;
     if (now - this._lastRoute >= this.cfg.routeMs) {
       this._lastRoute = now;
       if (this.link) this.link.refreshRoute?.();
@@ -1277,8 +1404,8 @@ export class MpSession {
     }
     if (this.phase === 'lobby') {
       if (now - this._lastRoster >= this.cfg.rosterMs) this._broadcastRoster();
-    } else if (this.race) {
-      if (this.phase === 'countdown' && now >= this.race.startAt) this.phase = 'race';
+    } else if (this.race && !this.hold) {
+      if (this.phase === 'countdown' && now >= this.race.startAt + (this.race.pausedMs || 0)) this.phase = 'race';
       if (this.phase === 'race' && !this.race.over) {
         if (now - this._lastStandings >= this.cfg.standingsMs) this._broadcastStandings();
         if (this.race.endAt != null && now >= this.race.endAt) this._finishRace();
@@ -1313,7 +1440,7 @@ export class MpSession {
         this._nextSync = now + 4000;
       }
     }
-    if (this.phase === 'countdown' && this.race && now >= this.race.atLocal) {
+    if (this.phase === 'countdown' && !this.hold && this.race && now >= this.race.atLocal) {
       this.phase = 'race';
     }
   }

@@ -194,21 +194,19 @@ export const CONFIG = {
     codeLength: 4,
     codeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // no 0/O/1/I/L
     peerPrefix: 'wreckrush-neon-', // app prefix on the PeerJS id: prefix + code
-    // PeerJS 1.5.5 defaults, shared by host and guest.
+    // Direct WebRTC only. PeerJS Cloud still brokers signalling.
     ice: {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
-        {
-          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
-          username: 'peerjs', credential: 'peerjsp',
-        },
-        // Future TURN server entry goes here.
       ],
       sdpSemantics: 'unified-plan',
     },
     joinTimeoutMs: 20000,      // per-attempt join wait (3 attempts = 60 s total)
     joinAttempts: 3,           // automatic join attempts
     silentMs: 10000,           // race timeout, otherwise mark Away and resume
+    stallMs: 1800,             // stop an unsynchronised online simulation
+    resumeLeadMs: 1500,        // future host-clock barrier for all owners
+    maxHoldSkew: 2,            // maximum difference in simulated ticks
     retryMs: 1000,             // initial signalling / rejoin backoff
     retryMaxMs: 12000,
     pingMs: 900,               // fast channel round-trip probes
