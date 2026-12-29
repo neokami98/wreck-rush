@@ -1,6 +1,6 @@
 // Wreck Rush — every tunable number lives here.
 
-export const VERSION = '0.6.4';
+export const VERSION = '0.6.5';
 
 export const CONFIG = {
   display: { idleHz: 20, mapHz: 30, statusMs: 2800, compactHeight: 350 },
