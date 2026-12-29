@@ -77,6 +77,12 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Driver view: eye just behind the windscreen; a full-width dashboard runs along the bottom of the screen, the bonnet sits ahead in the player's car colour (accent stripes and glow nose), and a low, partly hidden steering wheel at bottom centre turns with steering. The speed readout sits on the right half of the dashboard (bottom around 70% width), clear of the wheel, road, bonnet centre and touch controls. Road ahead stays clear; steering, drift and fire buttons stay fully visible and usable.
 - Settings remembers the camera, Shake and Motion independently. Show the selected name briefly when cycling. Respect reduced motion by default. Shake off suppresses impact and boost camera impulses. Motion off holds a steady field of view and disables speed streaks and cockpit bob. Driver maintains horizontal framing across screen shapes.
 
+## v0.6.5 display, controls and efficiency
+
+- BUG-FS-01. Fullscreen is a player gesture on the menu, settings, lobby, race, pause and results. Never auto-enter at launch. Use real document state, handle browser exits and keep playing after denial. Respect visible viewport, safe areas and the existing portrait and hidden-tab rules. Exercise reduced landscape heights with real pointer hit tests after resize.
+- Default tap and swipe, keyboard and physics are unchanged. Separate rear fire, larger pads within available space and 65–100% opacity are local preferences. A compass arrow identifies the player. Triangles mark rivals ahead on lap progress and dots mark the rest. A dashed amber route marks the shortcut. Treat map positions as approximate.
+- DEC-13. Keep idle work low, bound effects and synth voices, prewarm resources and preserve the live simulation and online housekeeping. Measure tails, latency, active versus idle work and comparable repeated races. Retain manual quality and original, free, documented assets. No adaptive resolution or thermal claims without evidence. Physical phone heat, battery, real networks, four-human play and independent enjoyment remain acceptance gates.
+
 ## Speed streaks
 - Camera-space radial streaks near the screen edges only (outer band, top and sides), never across the road centre, the car, the bonnet or the dashboard/wheel.
 - At normal top speed only a few faint streaks fade in (from `normalMinShare` 0.82 of top speed); during drift boost the full burst shows, brighter, longer and faster. Tunables in `CONFIG.speedFx`. Off on Low graphics.
@@ -175,7 +181,7 @@ A functional prototype, passing automated tests or polished screenshots are not 
 3. Round 3, v0.6.2: Codex competitive AI racing, adjustable/scalable total racer architecture and six-racer starting target, as specified above. Evaluate larger totals only with validated gameplay and performance evidence. Recheck shared combat, solo, multiplayer and all prior regressions. The performance gate and this implementation may be coordinated in a cohesive approved batch, but must retain distinct acceptance checkpoints.
 4. v0.6.3 combat and racing refinement covers all eight items, vehicle and camera response, original sound, recovery and performance per [combat plan](docs/powerups.md). Check impact satisfaction and competitive recovery on phones before balancing the harder track.
 5. v0.6.4 — Performance and multiplayer reliability foundation. Validate direct connections, interruption handling, frame tails, monitor and repeatable QA.
-6. v0.6.5 — Premium combat and HUD refinement, informed by real playtesting.
+6. v0.6.5 — Premium combat and HUD refinement. See [technical evidence and pending playtests](docs/reports/v0.6.5-codex.md).
 7. v0.7.0-A — Track architecture upgrade.
 8. v0.7.0-B — Advanced original racing circuit. Recheck handling, AI, combat, four-human racing and performance.
 9. Arena battle mode is mandatory. Approve its detailed design and validate separately before graphics transformation.

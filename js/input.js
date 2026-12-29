@@ -87,34 +87,14 @@ export class Input {
     document.querySelectorAll('#slots button').forEach((button, i) => {
       button.addEventListener('click', () => this.onSelect(i));
     });
-    const fire = document.getElementById('fire-button');
-    fire.addEventListener('pointerdown', e => {
-      if (this.firePointer != null || e.button !== 0) return;
-      e.preventDefault();
-      this.firePointer = e.pointerId;
-      this.fireY = e.clientY;
-      fire.setPointerCapture(e.pointerId);
-    });
-    const release = e => {
-      if (this.firePointer !== e.pointerId) return;
-      const back = e.clientY - this.fireY >= CONFIG.combat.swipePx;
-      if (!back && e.type !== 'pointerup') return;
-      this.firePointer = null;
-      this.onFire(back);
-    };
-    const cancel = e => {
-      if (this.firePointer === e.pointerId) this.firePointer = null;
-    };
-    fire.addEventListener('pointermove', release);
-    fire.addEventListener('pointerup', release);
-    fire.addEventListener('pointercancel', cancel);
-    fire.addEventListener('lostpointercapture', cancel);
+    this._bindTrigger(document.getElementById('fire-button'), false);
+    this._bindTrigger(document.getElementById('rear-button'), true);
 
     // Block page scroll, zoom, pull-to-refresh, long-press menus and gestures.
     // (touchstart is left alone so menu buttons still receive their click;
     // touchmove on a settings slider is left to the slider itself.)
     const stop = (e) => {
-      if (e.target && e.target.classList && e.target.classList.contains('setting-slider')) return;
+      if (e.type === 'touchmove' && e.target.closest?.('.overlay, #perf-summary')) return;
       e.preventDefault();
     };
     document.addEventListener('touchmove', stop, { passive: false });
@@ -126,6 +106,32 @@ export class Input {
     window.addEventListener('wheel', (e) => {
       if (e.ctrlKey) e.preventDefault();
     }, { passive: false });
+  }
+
+  _bindTrigger(button, rear) {
+    button.addEventListener('pointerdown', e => {
+      if (this.firePointer != null || e.button !== 0) return;
+      e.preventDefault();
+      try { button.setPointerCapture(e.pointerId); } catch { return; }
+      this.firePointer = e.pointerId;
+      this.fireY = e.clientY;
+    });
+    const release = e => {
+      if (this.firePointer !== e.pointerId) return;
+      const swipe = !this.split && e.clientY - this.fireY >= CONFIG.combat.swipePx;
+      if (!swipe && e.type !== 'pointerup') return;
+      this.cancelFire();
+      this.onFire(rear || swipe);
+    };
+    const cancel = e => { if (this.firePointer === e.pointerId) this.cancelFire(); };
+    button.addEventListener('pointermove', release);
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', cancel);
+    button.addEventListener('lostpointercapture', cancel);
+  }
+
+  cancelFire() {
+    this.firePointer = null;
   }
 
   _onKeyDown(e) {

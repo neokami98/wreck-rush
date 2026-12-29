@@ -41,6 +41,28 @@ function fire(kind, back = false) {
   return game.shots.find(s => s.active && s.id === game.sequence * game.players.length);
 }
 
+// The shooter must not see a local prediction as a confirmed hit. A shot
+// hidden by a wall may still receive an ordered result during reportGrace.
+for (const outcome of ['confirm','denied','miss']) {
+  setup();
+  const cues = [];
+  game.cue = kind => cues.push(kind);
+  const shot = fire('missile');
+  shot.hidden = true;
+  shot.end = game.now;
+  advance(CONFIG.combat.reportGrace - dt);
+  assert.deepEqual(cues, ['missile']);
+  if (outcome !== 'miss') {
+    const receipt = { op: 'impact', id: shot.id, num: 1, x: shot.x, z: shot.z, blocked: outcome === 'denied' };
+    game._apply(receipt);
+    game._apply(receipt);
+  }
+  advance(.2);
+  assert.deepEqual(cues.filter(k=>['confirm','denied','miss'].includes(k)), [outcome]);
+  assert.equal(game.players[1].pose.health, outcome === 'confirm' ? 65 : 100);
+  game.cue = null;
+}
+
 setup(45);
 game.step(0, 0);
 assert.deepEqual(game.local.slots, ['missile', null, null]);

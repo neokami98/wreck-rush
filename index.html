@@ -24,6 +24,9 @@
 <body>
   <canvas id="game" aria-label="Wreck Rush driving view"></canvas>
 
+  <button id="screen-mode" type="button" data-screen>Fullscreen</button>
+  <div id="screen-status" role="status"></div>
+
   <!-- Race HUD -->
   <div id="hud" class="hidden" aria-live="off">
     <div class="hud-top-left">
@@ -55,7 +58,7 @@
         <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause" title="Pause (Esc)">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
         </button>
-        <button id="fullscreen-btn" class="icon-btn hidden" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
+        <button id="fullscreen-btn" class="icon-btn" data-screen type="button" aria-label="Toggle fullscreen" title="Fullscreen">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
@@ -69,11 +72,12 @@
     </div>
 
     <div id="toast" role="status"></div>
+    <div id="combat-feedback" role="status"></div>
     <div id="threat" class="hidden" role="status"></div>
   </div>
 
   <!-- Touch controls -->
-  <div id="controls" aria-hidden="true">
+  <div id="controls">
     <div id="steer-zone">
       <div class="steer-btn" data-side="left">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 L7 12 L15 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -88,7 +92,11 @@
         <button type="button"><svg viewBox="0 0 24 24"><path/></svg></button>
         <button type="button"><svg viewBox="0 0 24 24"><path/></svg></button>
       </div>
-      <button id="fire-button" type="button">FIRE<small>↓ BACK</small></button>
+      <div id="selected-item"></div>
+      <div class="triggers">
+        <button id="rear-button" type="button" aria-label="Fire backward">↓<small>REAR</small></button>
+        <button id="fire-button" type="button">FIRE<small>↓ BACK</small></button>
+      </div>
     </div>
     <div id="brake-button">
       <span class="brake-main">DRIFT</span>
@@ -281,6 +289,17 @@
         <button id="net-toggle" class="seg-btn" type="button" aria-label="Net stats" aria-pressed="false">OFF</button>
         <span class="setting-label">PERFORMANCE</span>
         <button id="perf-toggle" class="seg-btn" type="button" aria-label="Performance monitor" aria-pressed="false">OFF</button>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">FIRE</span>
+        <button id="split-fire" type="button" class="seg-btn" aria-pressed="false">SWIPE</button>
+        <span class="setting-label">SIZE</span>
+        <button id="large-pads" type="button" class="seg-btn" aria-pressed="false">NORMAL</button>
+      </div>
+      <div class="setting-row">
+        <label for="pad-opacity" class="setting-label">CONTROLS</label>
+        <input id="pad-opacity" class="setting-slider" type="range" min="65" max="100" step="5" value="100" />
+        <span id="pad-value" class="setting-value"></span>
       </div>
       <button id="settings-close-btn" class="cta" type="button">CLOSE</button>
     </div>

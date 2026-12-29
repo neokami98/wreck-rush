@@ -490,7 +490,7 @@ export class Combat {
       p.charges[m.slot] = spot.kind === 'bolts' ? C.bolts.count : 0;
       if (!p.slots[p.selected]) p.selected = m.slot;
       this.revision++;
-      if (p === this.local) this.cue?.('pickup', spot.x, spot.z, p.num);
+      if (p === this.local) this.cue?.('pickup', spot.x, spot.z, p.num, spot);
     } else if (m.op === 'fire') {
       this._launch(p, m);
     } else if (m.op === 'cast') {
@@ -747,7 +747,14 @@ export class Combat {
     for (let i = 0; i < this.shots.length; i++) {
       const s = this.shots[i];
       if (!s.active) continue;
-      if (now > s.end + C.reportGrace) { s.active = false; continue; }
+      if (now > s.end + C.reportGrace) {
+        s.active = false;
+        // No earlier miss receipt: a reliable hit can still be in flight.
+        if (s.owner === this.self && !s.area && !s.claimed && !this.local.finished) {
+          this.cue?.('miss', s.x, s.z, this.self, s);
+        }
+        continue;
+      }
       if (s.hidden || s.claimed || now < s.at) continue;
       if (s.kind === 'shockwave') {
         if (now <= s.born + C.shockwave.active) {

@@ -43,6 +43,19 @@ body {
 body {
   position: fixed;
   inset: 0;
+  --usable: calc(var(--visible-height, 100dvh) - var(--sat) - var(--sab));
+  --pad-grow: 0px;
+  --drift: min(calc(40dvh - 8px), calc(clamp(88px, 24vmin, 148px) + var(--pad-grow)));
+  --fire: calc(clamp(58px, 16vmin, 90px) + var(--pad-grow));
+  --slot: calc(clamp(44px, 10vmin, 54px) + var(--pad-grow) * .5);
+  --edge: calc(12px + var(--sar));
+  --bottom: calc(10px + var(--sab));
+}
+body.large-pads { --pad-grow: 10px; }
+body.short {
+  --drift: min(calc(var(--usable) * .34), calc(76px + var(--pad-grow)));
+  --fire: min(var(--drift), calc(58px + var(--pad-grow)));
+  --bottom: calc(6px + var(--sab));
 }
 
 button {
@@ -146,7 +159,7 @@ button {
 
 #minimap {
   display: block;
-  width: clamp(94px, 24vmin, 146px);
+  width: clamp(112px, 29vmin, 158px);
   height: auto;
   aspect-ratio: 300 / 230;
   border-radius: 12px;
@@ -168,8 +181,8 @@ button {
 
 .icon-btn {
   pointer-events: auto;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -298,7 +311,7 @@ button {
 }
 
 body.playing #controls {
-  opacity: 1;
+  opacity: var(--pad-opacity);
   visibility: visible;
 }
 
@@ -328,7 +341,7 @@ body:not(.playing) #brake-button {
 
 .steer-btn {
   flex: 1;
-  height: clamp(74px, 31vh, 148px);
+  height: calc(clamp(74px, 31dvh, 148px) + var(--pad-grow));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -357,14 +370,28 @@ body:not(.playing) #brake-button {
 
 #combat-controls {
   position: absolute;
-  right: calc(14px + var(--sar));
-  bottom: calc(clamp(88px, 24vmin, 148px) + 24px + var(--sab));
+  right: var(--edge);
+  bottom: var(--bottom);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 9px;
+  gap: 7px;
 }
-
+.triggers {
+  display: flex;
+  align-items: center;
+  margin-right: calc(var(--drift) + 8px);
+  height: var(--drift);
+  gap: 6px;
+}
+#selected-item {
+  position: absolute;
+  bottom: calc(var(--drift) + 7px);
+  right: calc(3 * var(--slot) + 16px);
+  color: var(--item);
+  font: italic 900 11px system-ui;
+  text-shadow: 0 1px 3px black;
+}
 #slots { display: flex; gap: 5px; }
 #combat-controls button {
   display: grid;
@@ -375,7 +402,7 @@ body:not(.playing) #brake-button {
   background: rgba(9, 13, 38, .79);
   border: 1px solid currentColor;
   border-radius: 10px;
-  width: clamp(34px, 9.8vmin, 54px);
+  width: var(--slot);
   aspect-ratio: 1;
 }
 body.playing:not(.paused) #combat-controls button { pointer-events: auto; }
@@ -402,16 +429,16 @@ body.playing:not(.paused) #combat-controls button { pointer-events: auto; }
   border: 2px solid #fff;
   box-shadow: 0 0 9px currentColor, inset 0 0 10px currentColor;
 }
-#combat-controls #fire-button {
-  width: clamp(54px, 16vmin, 90px);
+#combat-controls .triggers button {
+  width: var(--fire);
   border-radius: 50%;
-  margin-right: clamp(14px, 4vmin, 30px);
-  background: radial-gradient(ellipse at top, #343253cc, #0b0d29d9);
-  font: italic 900 clamp(13px, 3.7vmin, 20px) system-ui;
+  background: radial-gradient(ellipse at top, #343253ed, #0b0d29d9);
+  font: italic 900 clamp(14px, 3.7vmin, 20px) system-ui;
   box-shadow: inset 0 0 12px currentColor;
 }
-#fire-button small { font: 800 .62em system-ui; letter-spacing: .06em; }
-#fire-button:active { transform: scale(.95); }
+body:not(.split-fire) #rear-button { display: none; }
+.triggers small { font: 800 .65em system-ui; letter-spacing: .06em; }
+.triggers button:active { transform: scale(.95); }
 #threat {
   position: absolute;
   top: calc(8px + var(--sat));
@@ -429,9 +456,9 @@ body.playing:not(.paused) #combat-controls button { pointer-events: auto; }
 
 #brake-button {
   position: absolute;
-  right: calc(16px + var(--sar));
-  bottom: calc(14px + var(--sab));
-  width: clamp(88px, 24vmin, 148px);
+  right: var(--edge);
+  bottom: var(--bottom);
+  width: var(--drift);
   aspect-ratio: 1;
   display: flex;
   flex-direction: column;
@@ -1880,3 +1907,178 @@ body.cam-driver .countdown {
   .mp-results-panel .mp-result { padding-block: 3px; }
   .mp-results-panel { gap: 4px; }
 }
+
+/* Keep the overlay action in its own gutter. Short panels scroll independently. */
+#screen-mode, #screen-status {
+  position: absolute;
+  z-index: 42;
+  top: calc(var(--sat) + 8px);
+  right: var(--edge);
+  background: #120d30ee;
+  color: var(--cyan);
+  font: 800 12px system-ui;
+  border: 1px solid #47ebff92;
+  border-radius: 12px;
+  min-height: 44px;
+  width: 106px;
+}
+#screen-mode { cursor: pointer; }
+.playing:not(.paused) #screen-mode, #screen-status:empty { display: none; }
+#screen-status {
+  width: auto;
+  right: 50%;
+  transform: translateX(50%);
+  text-align: center;
+  padding: 12px;
+  pointer-events: none;
+}
+#fullscreen-btn[aria-pressed=true] svg { display: none; }
+#fullscreen-btn[aria-pressed=true]::before { content: "EXIT"; font: 900 11px system-ui; }
+.overlay > div, #perf-summary {
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+.overlay > div > * { flex-shrink: 0; }
+.overlay:not(#start-overlay) { padding-right: calc(var(--sar) + 126px); }
+#perf-open { left: auto; right: var(--edge); width: 106px; min-height: 44px; }
+@media (min-width: 920px) {
+  .overlay:not(#start-overlay) { padding-left: calc(var(--sal) + 126px); }
+}
+.short .overlay { padding-block: calc(6px + var(--sat)) calc(6px + var(--sab)); }
+.short .howto, .short .tagline { display: none; }
+.short .hud-top-right {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  top: calc(5px + var(--sat));
+  right: var(--edge);
+}
+.short #minimap { width: min(110px, calc((var(--usable) - var(--drift) - var(--slot) - 23px) * 1.3)); }
+.short .hud-meta { gap: 4px; }
+.short #hud-version { position: absolute; right: calc(100% - 46px); top: 48px; }
+.short .speedo { bottom: var(--bottom); }
+.short #speed-value { font-size: 29px; }
+.short .steer-btn { height: min(40dvh, calc(74px + var(--pad-grow))); }
+body { --reach: calc(var(--drift) + var(--fire) + 8px); }
+body.split-fire { --reach: calc(var(--drift) + 2 * var(--fire) + 14px); }
+body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
+  left: min(70%, calc(100% - var(--edge) - var(--reach) - clamp(54px, 9vmin, 70px)));
+}
+@media (max-width: 760px) {
+  body.split-fire { --fire: clamp(44px, 8vw, calc(50px + var(--pad-grow))); }
+  .setting-row { flex-wrap: wrap; }
+}
+
+/* Timing and health share a single backing plate. Keep the warning channel
+   independent of launch and hit receipts. */
+.hud-top-left {
+  padding: 8px 10px;
+  border-left: 3px solid var(--cyan);
+  background: linear-gradient(100deg, #100928ec, #10092899 80%, transparent);
+  border-radius: 4px 10px 10px 4px;
+}
+.combat .best-row { display: none; }
+.combat #timer { font-size: clamp(16px, 4vmin, 27px); letter-spacing: .05em; }
+.pos-label { order: -1; margin: 0; font-size: clamp(16px, 4vmin, 24px); background: #361f26; }
+.health-row { color: white; font-size: clamp(10px, 2vmin, 13px); }
+.health-bar { border-radius: 2px; background: #501933; }
+#health-fill { mask: repeating-linear-gradient(90deg, black 0 9%, transparent 9% 10%); }
+#minimap { background: #0a0725de; }
+#slots button:has(path[d=""])::before { content: "·"; font: 800 20px/1 system-ui; }
+#slots button:has(path[d=""]) svg { display: none; }
+#slots .chosen::before {
+  content: "";
+  position: absolute;
+  left: 25%; right: 25%; bottom: 2px; height: 3px;
+  background: white; border-radius: 2px;
+}
+#selected-item {
+  border-radius: 6px;
+  background: #090721e6;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+.triggers [aria-disabled=true] { opacity: .68; border-style: dashed !important; }
+#combat-feedback, #threat {
+  position: absolute;
+  top: calc(8px + var(--sat));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  white-space: pre;
+  text-align: center;
+  font: italic 900 clamp(12px, 3vmin, 18px)/1.15 system-ui;
+  letter-spacing: .03em;
+  color: white;
+  background: #110926eb;
+  border-radius: 7px;
+  border: 1px solid var(--item);
+  box-shadow: inset 3px 0 var(--item);
+}
+#threat::first-line { color: var(--item); }
+#combat-feedback:empty, #hud:has(#threat:not(.hidden), #combat-feedback:not(:empty)) #toast { display: none; }
+#hud:has(#threat:not(.hidden)) #combat-feedback { top: calc(var(--sat) + clamp(52px, 8vmin + 24px, 78px)); }
+.short .hud-top-left { top: calc(5px + var(--sat)); left: calc(7px + var(--sal)); gap: 2px; padding: 4px 6px; }
+.short .health-row { margin-top: 0; }
+.short .health-bar { width: 80px; }
+.short #timer { font-size: 17px; }
+.short #threat, .short #combat-feedback {
+  font-size: 11px;
+  left: min(50%, calc(100% - var(--edge) - 331px));
+  padding: 4px 5px;
+}
+.short #hud-version { right: 120px; }
+.short #toast, .short.cam-driver #toast { top: calc(48px + var(--sat)); font-size: 13px; }
+.short #selected-item { font-size: 10px; bottom: calc(var(--drift) + 9px); }
+.short #hint-overlay { top: calc(24% + var(--sat)); max-width: 52%; }
+.short .hint-card { padding: 3px 6px; }
+
+/* Leave the wheel clear even with a cutout and separate triggers. Place
+   rear beside the slots on smaller displays in every camera for muscle memory. */
+@media (max-width: 980px) {
+  body.split-fire { --reach: calc(var(--drift) + var(--fire) + 8px); }
+  .split-fire #combat-controls #rear-button {
+    position: absolute;
+    bottom: calc(var(--drift) + 7px);
+    right: calc(3 * var(--slot) + 17px);
+    width: var(--slot);
+    border-radius: 14px;
+  }
+  .split-fire #selected-item {
+    bottom: calc(var(--drift) + var(--slot) + 10px);
+    right: calc(3 * var(--slot) + 14px);
+  }
+}
+@media (max-width: 760px) {
+  body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
+    min-width: 54px;
+    left: min(70%, calc(100% - var(--edge) - var(--reach) - 31px));
+  }
+  body.cam-driver .speed-bar { width: 54px; }
+  body.cam-driver #speed-value { font-size: 24px; }
+  body.cam-driver #boost-tag { font-size: 8px; padding-inline: 3px; }
+}
+#hud:has(#threat:not(.hidden)) ~ #hint-overlay { visibility: hidden; }
+#large-pads[aria-pressed=true], #split-fire[aria-pressed=true] {
+  color: white;
+  background: #183763;
+  border-color: var(--cyan);
+}
+
+.speedo {
+  text-shadow: 0 1px 4px #07031c;
+  background: radial-gradient(ellipse, #090621d9, transparent 72%);
+}
+.short:not(.cam-driver) .speedo {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 3px;
+}
+.short:not(.cam-driver) .speed-unit { margin: 0; font-size: 9px; }
+.short:not(.cam-driver) .speed-bar { grid-column: span 2; margin-top: 0; height: 3px; }
+.short:not(.cam-driver) #speed-value { font-size: 23px; }
+.short:not(.cam-driver) #boost-tag { top: 3px; left: auto; right: 100%; transform: none; }

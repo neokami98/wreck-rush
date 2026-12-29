@@ -36,11 +36,18 @@ export class AudioEngine {
     this._step = 0;
     this._nextTime = 0;
     this._visBound = false;
+    this.awake = false;
+    this.voices = 0;
+    this._ended = () => { this.voices--; };
   }
 
   // Must be called from a user gesture (tap / click / key press).
   unlock() {
-    if (this.unlocked || this.failed) return;
+    if (this.failed) return;
+    if (this.unlocked) {
+      if (this.awake && this.ctx.state !== 'running') this._power();
+      return;
+    }
     let ctx;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -62,7 +69,25 @@ export class AudioEngine {
 
       this.sfxBus = ctx.createGain();
       this.sfxBus.gain.value = this.soundVolume * A.sfxLevel;
-      this.sfxBus.connect(this.master);
+      // Soft knee without a look-ahead delay. The spatial buses are reused
+      // for every effect and leave centrally mixed UI sounds centred.
+      const limiter = ctx.createWaveShaper();
+      const curve = new Float32Array(513);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i - 256) / 256;
+        curve[i] = x / Math.sqrt(1 + x * x);
+      }
+      limiter.curve = curve;
+      this.sfxBus.connect(limiter);
+      limiter.connect(this.master);
+      this.panBuses = [this.sfxBus, this.sfxBus, this.sfxBus, this.sfxBus, this.sfxBus];
+      if (ctx.createStereoPanner) for (let i = 0; i < this.panBuses.length; i++) {
+        if (i === 2) continue;
+        const bus = ctx.createStereoPanner();
+        bus.pan.value = (i - 2) * .5 * A.pan;
+        bus.connect(this.sfxBus);
+        this.panBuses[i] = bus;
+      }
 
       // Shared white-noise buffer for drift, scrape, hats and bursts.
       const len = Math.floor(ctx.sampleRate * 1.5);
@@ -91,6 +116,14 @@ export class AudioEngine {
       this.engOsc1.connect(this.engFilter);
       this.engOsc2.connect(eng2Gain);
       eng2Gain.connect(this.engFilter);
+      // A quiet upper harmonic follows load, not just road speed.
+      this.harmonic = ctx.createOscillator();
+      this.harmonic.type = 'triangle';
+      this.harmonicGain = ctx.createGain();
+      this.harmonicGain.gain.value = 0;
+      this.harmonic.connect(this.harmonicGain);
+      this.harmonicGain.connect(this.sfxBus);
+      this.harmonic.start();
       this.engOsc1.start();
       this.engOsc2.start();
 
@@ -138,30 +171,39 @@ export class AudioEngine {
       this._step = 0;
       this._nextTime = ctx.currentTime + 0.12;
 
-      if (ctx.state === 'suspended') {
-        const p = ctx.resume();
-        if (p && p.catch) p.catch(() => {});
-      }
-      this._timer = setInterval(() => this._pump(), 55);
+      this._power();
       if (!this._visBound) {
         this._visBound = true;
-        document.addEventListener('visibilitychange', () => {
-          if (!this.ctx) return;
-          try {
-            if (document.hidden) {
-              const p = this.ctx.suspend();
-              if (p && p.catch) p.catch(() => {});
-            } else if (this.unlocked) {
-              const p = this.ctx.resume();
-              if (p && p.catch) p.catch(() => {});
-            }
-          } catch (err) { /* ignore */ }
-        });
+        document.addEventListener('visibilitychange', () => this._power());
       }
     } catch (err) {
       this.failed = true;
       this.ctx = null;
     }
+  }
+
+  setAwake(awake) {
+    if (this.awake === awake) return;
+    this.awake = awake;
+    this._power();
+  }
+
+  _power() {
+    if (!this.ctx) return;
+    const run = this.awake && !document.hidden;
+    if (run && !this._timer) this._timer = setInterval(() => this._pump(), 55);
+    if (!run && this._timer) { clearInterval(this._timer); this._timer = 0; }
+    try {
+      const result = run ? this.ctx.resume() : this.ctx.suspend();
+      result?.catch(() => {}); // a later gesture can resume a suspended device
+    } catch { /* autoplay policy */ }
+  }
+
+  _reserve(dest) {
+    if (dest === this.musicBus) return true;
+    if (!this.soundOn || document.hidden || this.voices >= (this.remote ? A.remoteVoices : A.voices)) return false;
+    this.voices++;
+    return true;
   }
 
   setMusicVolume(v) {
@@ -195,8 +237,9 @@ export class AudioEngine {
 
   _tone(type, f0, f1, t, dur, gain, opts = {}) {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || !this._reserve(opts.dest || this.musicBus)) return;
     const osc = ctx.createOscillator();
+    if (opts.dest && opts.dest !== this.musicBus) osc.onended = this._ended;
     osc.type = type;
     osc.frequency.setValueAtTime(f0, t);
     if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
@@ -227,8 +270,9 @@ export class AudioEngine {
 
   _noise(t, dur, gain, opts = {}) {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || !this._reserve(opts.dest || this.sfxBus)) return;
     const src = ctx.createBufferSource();
+    if (opts.dest !== this.musicBus) src.onended = this._ended;
     src.buffer = this.noiseBuf;
     const flt = ctx.createBiquadFilter();
     flt.type = opts.type || 'bandpass';
@@ -250,7 +294,7 @@ export class AudioEngine {
   // Per-frame vehicle state. Throttled to ~30 Hz to keep node automation light.
   update(dt, state) {
     const ctx = this.ctx;
-    if (!ctx || !this.unlocked) return;
+    if (!ctx || !this.unlocked || !this.awake || document.hidden) return;
     this._uacc += dt;
     if (this._uacc < 0.033) return;
     this._uacc = 0;
@@ -263,7 +307,9 @@ export class AudioEngine {
     const load = clamp((state.accel || 0) / CONFIG.car.accel, -1, 1);
     const f = A.engineMinHz + (A.engineMaxHz - A.engineMinHz) * clamp(norm, 0, 1.2)
       + load * A.engineLoadHz + (boosting ? 12 : 0);
-    this.wind.frequency.setTargetAtTime(320 + 850 * norm, now, .11);
+    this.harmonic.frequency.setTargetAtTime(f * (state.nitro ? 3 : 2), now, .035);
+    this.harmonicGain.gain.setTargetAtTime(active ? A.overrunGain * (Math.abs(load) + norm * .4) : 0, now, .045);
+    this.wind.frequency.setTargetAtTime(320 + 850 * norm + (state.nitro ? 650 : 0), now, .11);
     this.windGain.gain.setTargetAtTime(active ? A.windGain * norm * norm : 0, now, .09);
     const g = active
       ? A.engineGainIdle + (A.engineGainMax - A.engineGainIdle) * clamp(norm, 0, 1.15) + (boosting ? 0.02 : 0)
@@ -275,9 +321,10 @@ export class AudioEngine {
 
     const slip = Math.abs(state.slip || 0);
     const drift = !active ? 0 : state.drifting ? A.driftGain * (.45 + .55 * clamp(slip / .5, 0, 1))
-      : A.skidGain * clamp((state.skid || 0) / 9, 0, 1);
+      : Math.max(state.braking ? A.brakeGain * Math.min(1, norm) : 0,
+        A.skidGain * clamp((state.skid || 0) / 9, 0, 1));
     this.driftGain.gain.setTargetAtTime(drift, now, 0.04);
-    this.driftFilter.frequency.setTargetAtTime(1200 + 700 * clamp(norm, 0, 1), now, 0.08);
+    this.driftFilter.frequency.setTargetAtTime((state.drifting ? 1450 : 820) + 700 * clamp(norm, 0, 1) + 350 * slip, now, 0.08);
 
     const scrape = active && state.scrape ? A.scrapeGain * (0.4 + 0.6 * clamp(norm, 0, 1)) : 0;
     this.scrapeGain.gain.setTargetAtTime(scrape, now, 0.03);
@@ -315,15 +362,24 @@ export class AudioEngine {
     this._noise(t, 0.14, A.bumpGain * k, { dest, type: 'bandpass', freq: 1400, freqEnd: 500, q: 0.9 });
   }
 
-  onCombat(kind, weapon, level = 1) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime, dest = this.sfxBus, g = CONFIG.combat.effectGain * level;
-    if (kind === 'missile') {
+  onCombat(kind, weapon, level = 1, pan = 0) {
+    if (!this.ctx || !this.soundOn || !this.awake) return;
+    this.remote = level < 1;
+    const dest = this.panBuses[2 + Math.round(clamp(pan, -1, 1) * 2)];
+    const t = this.ctx.currentTime, g = CONFIG.combat.effectGain * level;
+    if (kind === 'miss') {
+      this._noise(t, .11, g * .35, { dest, freq: 1650, freqEnd: 320 });
+    } else if (kind === 'respawn') {
+      this._tone('triangle', 180, 780, t, .36, g, { dest, attack: .045 });
+      this._noise(t, .28, g * .45, { dest, freq: 360, freqEnd: 2700 });
+    } else if (kind === 'missile') {
+      this._tone('triangle', 390, 58, t + .018, .19, g, { dest });
       this._tone('sine', 205, 46, t, .32, g * 1.85, { dest, attack: .002 });
       this._noise(t, .16, g * 1.35, { dest, type: 'lowpass', freq: 5500, freqEnd: 440 });
       this._tone('sawtooth', 210, 1120, t + .026, .46, g * .68, { dest, filter: 1350, attack: .045 });
       this._noise(t + .04, .64, g, { dest, freq: 610, freqEnd: 4100, attack: .085 });
     } else if (kind === 'mine') {
+      this._noise(t, .12, g, { dest, freq: 3100, freqEnd: 240 });
       this._tone('square', 210, 55, t, 0.18, g * 0.6, { dest, filter: 800 });
       this._tone('sine', 850, 740, t + 0.12, 0.1, g, { dest });
     } else if (kind === 'warning') {
@@ -349,12 +405,15 @@ export class AudioEngine {
       this._tone('sine', mine ? 180 : 107, 40, t + (mine ? .14 : .048), .45, g * 1.25, { dest });
       this._noise(t + .06, .41, g * .72, { dest, freq: mine ? 820 : 3100, freqEnd: 460 });
     } else if (kind === 'block') {
+      this._noise(t, .23, g, { dest, freq: 5000, freqEnd: 1100, q: 4 });
       this._tone('triangle', 1500, 700, t, 0.13, g * 1.2, { dest, filter: 3200 });
       this._tone('sine', 2400, 1800, t + 0.02, 0.09, g * 0.5, { dest });
     } else if (kind === 'shield') {
+      this._noise(t, .35, g * .6, { dest, freq: 4300, freqEnd: 750, q: 5 });
       this._tone('sine', 420, 980, t, 0.22, g, { dest });
       this._tone('triangle', 640, 1280, t + 0.05, 0.2, g * 0.6, { dest });
     } else if (kind === 'nitro') {
+      this._tone('sine', 76, 205, t, .46, g, { dest });
       this._noise(t, 0.5, g * 0.8, { dest, type: 'bandpass', freq: 420, freqEnd: 3200, q: 1.1 });
       this._tone('sawtooth', 130, 760, t, 0.42, g * 0.7, { dest, filter: 1800 });
     } else if (kind === 'repair') {
@@ -362,12 +421,15 @@ export class AudioEngine {
       this._tone('sine', 620, 920, t, 0.12, g, { dest });
       this._tone('sine', 920, 1380, t + 0.08, 0.18, g * 0.85, { dest });
     } else if (kind === 'bolts') {
+      this._tone('sine', 620, 160, t + .043, .09, g * .72, { dest });
       this._tone('square', 1600, 240, t, 0.09, g * 0.75, { dest, filter: 2600 });
       this._noise(t, 0.07, g * 0.6, { dest, type: 'highpass', freq: 1800 });
     } else if (kind === 'shockwave') {
+      this._tone('triangle', 84, 250, t + .066, .23, g * .74, { dest });
       this._tone('sine', 140, 38, t, 0.36, g * 1.7, { dest });
       this._noise(t, 0.34, g * 1.2, { dest, type: 'bandpass', freq: 520, freqEnd: 120, q: 0.8 });
     } else if (kind === 'storm') {
+      this._tone('triangle', 192, 54, t + .1, .48, g, { dest });
       this._noise(t, 0.12, g * 1.1, { dest, type: 'highpass', freq: 2400 });
       this._tone('sawtooth', 2600, 120, t, 0.16, g * 0.65, { dest, filter: 2200 });
       this._noise(t + 0.08, 0.55, g * 1.6, { dest, type: 'lowpass', freq: 1600, freqEnd: 110 });
@@ -377,6 +439,7 @@ export class AudioEngine {
       this._tone('sine', 240, 1080, t, 0.4, g, { dest });
       this._tone('triangle', 720, 1440, t + 0.03, 0.34, g * 0.6, { dest });
     }
+    this.remote = false;
   }
 
   onWreck() {
@@ -384,6 +447,7 @@ export class AudioEngine {
     if (!ctx) return;
     const t = ctx.currentTime;
     const dest = this.sfxBus;
+    this._tone('sine', 118, 34, t + .06, .66, A.wreckGain, { dest });
     this._tone('sawtooth', 180, 38, t, 0.55, A.wreckGain, { dest, filter: 900 });
     this._noise(t, 0.6, A.wreckGain, { dest, type: 'lowpass', freq: 1500, freqEnd: 180 });
     this._noise(t, 0.28, A.wreckGain * 0.5, { dest, type: 'highpass', freq: 2600 });

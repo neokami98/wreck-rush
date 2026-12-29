@@ -76,6 +76,12 @@ Before Round 3 independently profile the v0.6.1 baseline and investigate long fr
 7. **v0.7.0-A then v0.7.0-B** — Upgrade track architecture before the advanced circuit. Review the eight items, speed, shortcuts, tactics, catch-up and four-human racing on the new course.
 8. **Arena, full premium graphics, final optimization and production acceptance** — All remain mandatory in V1. Validate racing and arena under sustained combat on Android and iPhone. See [the roadmap](../AGENTS.md#v1-roadmap-and-release-gates).
 
+## v0.6.5 presentation
+
+See the [v0.6.5 report](reports/v0.6.5-codex.md). Separate the actionable threat from pickup and outcome receipts. A victim's immediate impact is a prediction. Show an attacker hit only on the existing ordered impact, suppress duplicates and report projectile expiry only after the reporting grace interval. Keep damage, counter rules, attack protection, timings, simulation and the network protocol independent of rendering, input preferences and volume. SAFE denotes respawn protection and GUARD denotes temporary attack protection. Shield has its own timer.
+
+The Missile uses a bright core, moving coils, coloured wake and short directional shatter. Other items reuse bounded strokes for distinct patterns. All effects and Web Audio synthesis are original project code. DEC-13 covers input latency, comparable frame tails, CPU and GPU work where observable, allocation bounds, idle activity and sustained device heat. Keep later track architecture, original course, arena, graphics and production gates separate.
+
 ## Testing
 
 Run every applicable check for the current round.

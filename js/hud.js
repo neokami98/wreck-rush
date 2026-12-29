@@ -34,7 +34,9 @@ export class Hud {
     this.elBoost = $('boost-tag');
     this.elToast = $('toast');
     this.elCombat = $('combat-controls');
-    this.elFire = $('fire-button');
+    this.elItem = $('selected-item');
+    this.triggers = document.querySelectorAll('.triggers button');
+    this.elFeedback = $('combat-feedback');
     this.elThreat = $('threat');
     this.slotButtons = document.querySelectorAll('#slots button');
     this.elVersion = $('hud-version');
@@ -47,7 +49,6 @@ export class Hud {
     this.elFinishAllBest = $('finish-allbest');
     this.elFinishLaps = $('finish-laps');
     this.elMinimap = $('minimap');
-    this.elFullscreen = $('fullscreen-btn');
     this.elCamera = $('camera-btn');
     this.elPauseBtn = $('pause-btn');
     this.elPauseOverlay = $('pause-overlay');
@@ -109,7 +110,8 @@ export class Hud {
     this._speed = -1;
     this._boost = false;
     this._fill = -1;
-    this._minimapFrame = 0;
+    this._mapAt = -Infinity;
+    this._markers = [];
     this._pos = '';
     this._healthKey = '';
     this._mpNote = '';
@@ -264,7 +266,7 @@ export class Hud {
   _setupMinimap() {
     const W = this.elMinimap.width;
     const H = this.elMinimap.height;
-    const pad = 30;
+    const pad = 28;
     const b = this.track.bounds;
     const spanX = b.maxX - b.minX;
     const spanZ = b.maxZ - b.minZ;
@@ -296,7 +298,7 @@ export class Hud {
     g.lineCap = 'round';
     // Fake glow.
     tracePath();
-    g.strokeStyle = 'rgba(25, 244, 255, 0.22)';
+    g.strokeStyle = 'rgba(25, 244, 255, 0.36)';
     g.lineWidth = 16;
     g.stroke();
     // Dark road bed.
@@ -327,10 +329,12 @@ export class Hud {
       g.stroke();
       traceShortcut();
       g.strokeStyle = '#ffd23d';
-      g.lineWidth = 2.4;
+      g.setLineDash([10, 7]);
+      g.lineWidth = 6;
       g.stroke();
     }
 
+    g.setLineDash([]);
     // Neon loop.
     const grad = g.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, '#19f4ff');
@@ -338,7 +342,7 @@ export class Hud {
     grad.addColorStop(1, '#ff2bd6');
     tracePath();
     g.strokeStyle = grad;
-    g.lineWidth = 3.2;
+    g.lineWidth = 6;
     g.stroke();
 
     // Start/finish tick.
@@ -365,36 +369,51 @@ export class Hud {
     g.clearRect(0, 0, W, H);
     g.drawImage(this._mapBase, 0, 0);
 
-    if (this.combat?.session) {
-      for (const p of this.combat.players) {
-        if (!p.present || !p.pose || p === this.combat.local || p.finished || p.dead) continue;
-        g.fillStyle = p.marker;
-        g.beginPath();
-        g.arc(p.pose.x * scale + this._mapOx, p.pose.z * scale + this._mapOy, 4, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
     const px = x * scale + this._mapOx;
     const py = z * scale + this._mapOy;
-    // Heading tick.
-    const dx = Math.sin(yaw) * 16;
-    const dz = Math.cos(yaw) * 16;
-    g.strokeStyle = 'rgba(255, 210, 61, 0.95)';
-    g.lineWidth = 3;
-    g.lineCap = 'round';
+    // Keep coincident rivals distinct. Short leader lines pin displaced
+    // markers to the actual pose. Progress is lap-aware, no guessed gaps.
+    let n = 0;
+    if (this.combat) for (const p of this.combat.players) {
+      if (!p.present || !p.pose || p === this.combat.local || p.finished || p.dead || p.pose.wrecked) continue;
+      const mx = p.pose.x * scale + this._mapOx, my = p.pose.z * scale + this._mapOy;
+      const gap = p.progress - this.combat.local.progress;
+      let cx = mx, cy = my;
+      for (let j = 0; j < 24; j++) {
+        let crowded = (cx-px)**2 + (cy-py)**2 < 25**2;
+        for (let k = 0; k < n && !crowded; k++) {
+          const v = this._markers[k];
+          crowded = (cx-v.x)**2 + (cy-v.y)**2 < 18**2;
+        }
+        if (!crowded) break;
+        const a = j * 2.4 + p.num, d = 26 + (j >> 3) * 14;
+        cx = Math.max(10, Math.min(W-10, mx + d * Math.cos(a)));
+        cy = Math.max(10, Math.min(H-10, my + d * Math.sin(a)));
+      }
+      const marker = this._markers[n++];
+      marker.x = cx; marker.y = cy;
+      g.lineWidth = 2;
+      g.strokeStyle = '#bbaeff';
+      g.beginPath(); g.moveTo(mx,my); g.lineTo(cx,cy); g.stroke();
+      g.fillStyle = p.marker || '#ffae3d';
+      g.strokeStyle = '#09061e';
+      g.lineWidth = 3;
+      g.beginPath();
+      if (gap > 0) {
+        g.moveTo(cx,cy-11); g.lineTo(cx+10,cy+7); g.lineTo(cx-10,cy+7);
+        g.closePath();
+      } else g.arc(cx,cy,8,0,Math.PI*2);
+      g.fill(); g.stroke();
+    }
+    // White compass needle with a dark keyline, always on top.
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    g.strokeStyle = '#08081c'; g.lineWidth = 4; g.fillStyle = '#fff';
     g.beginPath();
-    g.moveTo(px, py);
-    g.lineTo(px + dx, py + dz);
-    g.stroke();
-    // Dot with glow.
-    g.fillStyle = 'rgba(255, 43, 214, 0.4)';
-    g.beginPath();
-    g.arc(px, py, 11, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(px, py, 4.6, 0, Math.PI * 2);
-    g.fill();
+    g.moveTo(px+dx*22,py+dz*22);
+    g.lineTo(px-dx*13-dz*14,py-dz*13+dx*14);
+    g.lineTo(px-dx*6,py-dz*6);
+    g.lineTo(px-dx*13+dz*14,py-dz*13-dx*14);
+    g.closePath(); g.stroke(); g.fill();
   }
 
   // ------------------------------------------------------------ overlays
@@ -925,13 +944,13 @@ export class Hud {
     this.elMenuBest.textContent = formatTime(best);
   }
 
-  setFullscreenVisible(visible) {
-    this.elFullscreen.classList.toggle('hidden', !visible);
-  }
-
   // Called every rendered frame with the reused `info` object.
   setCombat(game) {
     this.combat = game;
+    this._mapAt = -Infinity;
+    if (game && !this._markers.length) this._markers = game.players.map(() => ({ x: 0, y: 0 }));
+    this.elHud.classList.toggle('combat', !!game);
+    this.elFeedback.textContent = '';
     if (game?.session) {
       for (const p of game.session.race.players) game.players[p.num].marker = hex(racerColour(p.colour).body);
     }
@@ -944,14 +963,22 @@ export class Hud {
     this.elCombat.classList.toggle('hidden', !game);
   }
 
-  feedback(kind, weapon) {
+  feedback(kind, weapon, back) {
     if (!this.combat) return;
-    const text = kind === 'confirm' ? weapon.toUpperCase() + ' HIT'
-      : kind === 'denied' ? 'ATTACK BLOCKED' : kind === 'counter' ? 'INTERCEPT'
-      : kind === 'impact' ? weapon.toUpperCase() + ' IMPACT'
+    const name = weapon?.toUpperCase();
+    const text = kind === 'confirm' ? '✓ ' + name + ' HIT'
+      : kind === 'denied' ? name + ' BLOCKED' : kind === 'counter' ? 'INTERCEPT'
+      : kind === 'impact' ? name + ' IMPACT'
+      : kind === 'miss' ? name + ' EXPIRED'
+      : kind === 'pickup' ? '+ ' + name
       : kind === 'block' ? 'ABSORBED' : kind === 'repair' ? 'REPAIR'
-      : kind === 'nitro' ? 'NITRO' : '';
-    if (!text) return;
+      : kind === 'nitro' ? 'NITRO' : kind === 'shield' ? 'SHIELD UP'
+      : kind === 'shockwave' ? 'SHOCKWAVE' : kind === 'storm' ? 'STORM CAST'
+      : ITEMS[kind] ? kind.toUpperCase() + (back ? ' ↓' : ' ↑') : '';
+    const priority = kind === 'confirm' || kind === 'denied' || kind === 'block' || kind === 'counter' ? 2
+      : kind === 'impact' || kind === 'pickup' ? 1 : 0;
+    if (!text || (this.combat.now < this.messageEnd && this.priority > priority)) return;
+    this.priority = priority;
     this.message = text;
     this.messageKind = kind === 'block' || kind === 'denied' ? 'shield' : weapon || kind;
     this.messageEnd = this.combat.now + CONFIG.combat.fx.message;
@@ -959,7 +986,9 @@ export class Hud {
 
   _combatHud(game) {
     const p = game.local;
-    if (game.revision !== this.combatRevision) {
+    const changed = game.revision !== this.combatRevision || this.finished !== p.finished;
+    this.finished = p.finished;
+    if (changed) {
       this.combatRevision = game.revision;
       for (let i = 0; i < p.slots.length; i++) {
         const button = this.slotButtons[i], item = ITEMS[p.slots[i]];
@@ -969,21 +998,31 @@ export class Hud {
         button.dataset.count = p.slots[i] === 'bolts' ? String(p.charges?.[i] || 0) : '';
         button.classList.toggle('chosen', p.selected === i && !!item);
       }
-      this.elFire.style.setProperty('--item', ITEMS[p.slots[p.selected]]?.colour || '');
+      const selected = p.slots[p.selected];
+      this.elCombat.style.setProperty('--item', ITEMS[selected]?.colour || '');
+      this.elItem.textContent = selected ? selected.toUpperCase() : 'EMPTY';
+      for (const trigger of this.triggers) trigger.setAttribute('aria-disabled', String(!selected || p.dead || p.finished));
     }
     const kind = game.warning?.kind || null;
     const shield = Math.max(0, Math.ceil(p.shield - game.now));
-    const message = !kind && game.now < this.messageEnd ? this.message : '';
-    if (this.threat === kind && this.front === game.ahead && this.shieldLeft === shield
+    const message = game.now < this.messageEnd ? this.message : '';
+    if (!changed && this.threat === kind && this.front === game.ahead && this.shieldLeft === shield
         && this.lastMessage === message) return;
     this.lastMessage = message;
     this.threat = kind;
     this.front = game.ahead;
     this.shieldLeft = shield;
-    this.elThreat.classList.toggle('hidden', !kind && !shield && !message);
-    this.elThreat.style.setProperty('--item', ITEMS[kind || (message && this.messageKind) || 'shield'].colour);
+    this.elFeedback.textContent = message;
+    if (message) this.elFeedback.style.setProperty('--item', ITEMS[this.messageKind].colour);
+    this.elThreat.classList.toggle('hidden', !kind && !shield);
+    this.elThreat.style.setProperty('--item', ITEMS[kind || 'shield'].colour);
+    const available = p.slots;
+    const action = available.includes('shield') ? 'SHIELD'
+      : kind !== 'storm' && available.includes('shockwave') ? 'SHOCKWAVE'
+      : kind === 'missile' && available.includes('bolts') ? (game.ahead ? 'BOLT ↑' : 'BOLT ↓')
+      : kind === 'storm' ? 'LEAVE ZONE' : 'DODGE';
     this.elThreat.textContent = kind ? (game.ahead ? '▲ ' : '▼ ') + kind.toUpperCase()
-      + (game.ahead ? ' AHEAD' : ' BEHIND') : message || 'SHIELD ' + shield + 's';
+      + (game.ahead ? ' AHEAD' : ' BEHIND') + '\n' + action : shield ? 'SHIELD ' + shield + 's' : '';
   }
 
   update(info) {
@@ -1024,14 +1063,20 @@ export class Hud {
       this._fill = pct;
       this.elSpeedFill.style.width = pct + '%';
     }
-    if (info.boosting !== this._boost) {
-      this._boost = info.boosting;
-      this.elBoost.classList.toggle('on', info.boosting);
+    const drive = info.wrecked && info.mp ? '' : info.nitro ? 'NITRO' : info.boosting ? 'BOOST'
+      : info.drifting ? (info.charged ? 'RELEASE' : 'DRIFT') : info.braking ? 'BRAKE' : '';
+    if (drive !== this._boost) {
+      this._boost = drive;
+      this.elBoost.textContent = drive;
+      this.elBoost.classList.toggle('on', !!drive);
     }
 
     if (info.mp) this._updateHealth(info);
 
-    this._drawMinimap(info.x, info.z, info.yaw);
+    if (info.now - this._mapAt >= 1000 / CONFIG.display.mapHz) {
+      this._mapAt = info.now;
+      this._drawMinimap(info.x, info.z, info.yaw);
+    }
   }
 
   _updateHealth(info) {
@@ -1047,10 +1092,11 @@ export class Hud {
       label = 'WRECKED ' + Math.max(0, Math.ceil(info.respawnTimer || 0)) + 's';
       rowCls += ' wrecked low';
     } else if (protect) {
-      label = 'SHIELD ' + Math.ceil(info.protectTimer) + 's';
+      label = 'SAFE ' + Math.ceil(info.protectTimer) + 's';
       rowCls += ' safe';
     } else {
-      label = 'HEALTH ' + Math.round(hp);
+      label = (info.guard ? 'GUARD ' : 'HP ') + Math.round(hp);
+      if (info.guard) rowCls += ' safe';
       if (hp < H.low) rowCls += ' low';
     }
     const fillCls = hp < H.low ? 'low' : hp < max * 0.6 ? 'mid' : '';

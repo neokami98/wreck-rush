@@ -212,6 +212,7 @@ function boot() {
   hud.setGraphics(graphics);
 
   function setGraphics(q) {
+    redraw = true;
     graphics = q === 'low' ? 'low' : 'high';
     renderer.setQuality(graphics);
     hud.setGraphics(graphics);
@@ -230,16 +231,20 @@ function boot() {
     const cfg = CONFIG.combat, weapon = attack?.kind;
     const distance = Math.hypot(car.x - x, car.z - z);
     const level = local ? 1 : .58 * (1 - distance / cfg.soundRange);
-    if (level > 0) audio.onCombat(kind, weapon, level);
+    if (level > 0) {
+      const side = (x - car.x) * Math.cos(car.yaw) - (z - car.z) * Math.sin(car.yaw);
+      const pan = !local || kind === 'warning' ? side / Math.max(1, distance) : 0;
+      audio.onCombat(kind, weapon, level, pan);
+    }
     if (local) {
-      hud.feedback(kind, weapon);
+      hud.feedback(kind, weapon, back);
       const buzz = kind === 'warning' ? cfg.vibrationMs : kind === 'impact' ? cfg.reaction[weapon]?.buzz
         : kind === 'block' ? cfg.fx.blockBuzz : kind === 'missile' ? cfg.fx.launchBuzz : 0;
       if (buzz && !document.hidden) {
         try { navigator.vibrate?.(buzz); } catch { /* unavailable on this device */ }
       }
     }
-    if (distance > cfg.drawDistance) return;
+    if (distance > cfg.drawDistance || kind === 'miss') return;
     if (kind === 'impact' || kind === 'block') {
       renderer.combatView.impact(x, z, kind === 'block', local, attack, num);
     } else if (!attack) renderer.combatView.launch(kind, x, z, num, back);
@@ -287,6 +292,7 @@ function boot() {
 
   function applyCameraView(name, announce) {
     cameraView = CONFIG.camera.views[name] ? name : 'far';
+    redraw = true;
     renderer.setCameraView(cameraView);
     hud.setCameraView(cameraView);
     syncCameraBody();
@@ -387,65 +393,106 @@ function boot() {
   });
   window.addEventListener('pageshow', checkAvailability);
 
-  // ---- fullscreen (offered where supported)
-  const fsEl = document.documentElement;
-  const fsEnabled = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-  const fsButton = document.getElementById('fullscreen-btn');
-  const coarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-
-  function isFullscreen() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  // Only explicit gestures enter fullscreen. The API owns state, including
+  // browser-initiated exits. Keep recovery available on every overlay.
+  const root = document.documentElement;
+  const screens = document.querySelectorAll('[data-screen]');
+  const status = document.getElementById('screen-status');
+  const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  const fullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  let statusTimer;
+  function screenError(unsupported = false) {
+    status.textContent = unsupported ? 'Fullscreen unavailable in this browser' : 'Fullscreen request denied';
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { status.textContent = ''; }, CONFIG.display.statusMs);
   }
-
-  function toggleFullscreen() {
-    try {
-      if (isFullscreen()) {
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        if (exit) {
-          const p = exit.call(document);
-          if (p && p.catch) p.catch(() => {});
-        }
-      } else {
-        const req = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
-        if (req) {
-          const p = req.call(fsEl);
-          if (p && p.catch) p.catch(() => {});
-        }
-      }
-    } catch (err) {
-      /* fullscreen not available */
+  function syncScreen() {
+    const active = fullscreen();
+    const label = active ? 'Exit fullscreen' : 'Fullscreen';
+    for (const button of screens) {
+      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      if (!button.querySelector('svg')) button.textContent = label;
     }
+    status.textContent = '';
+    input.cancelFire();
+    onResize();
+  }
+  for (const button of screens) button.addEventListener('click', async e => {
+    e.preventDefault();
+    button.blur();
+    if (!enter || !exit || (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false) {
+      return screenError(true);
+    }
+    try {
+      if (fullscreen()) await exit.call(document);
+      else await enter.call(root);
+    } catch { screenError(); }
+  });
+  for (const prefix of ['', 'webkit']) {
+    document.addEventListener(prefix + 'fullscreenchange', syncScreen);
+    document.addEventListener(prefix + 'fullscreenerror', () => screenError());
   }
 
-  function maybeAutoFullscreen() {
-    if (fsEnabled && coarsePointer && !isFullscreen()) toggleFullscreen();
+  const split = document.getElementById('split-fire');
+  const opacity = document.getElementById('pad-opacity');
+  function padOption(button, key, on, off) {
+    let enabled = readBool(key, false);
+    function refresh() {
+      button.setAttribute('aria-pressed', String(enabled));
+      button.textContent = enabled ? on : off;
+      document.body.classList.toggle(button.id, enabled);
+      if (button === split) {
+        input.split = enabled;
+        document.querySelector('#fire-button small').textContent = enabled ? '↑ FRONT' : '↓ BACK';
+        document.querySelector('.howto div:last-child').innerHTML = enabled
+          ? '<b>COMBAT</b> Front and rear buttons · E / Q · Tab'
+          : '<b>COMBAT</b> Tap to fire · swipe down for rear · E / Q · Tab';
+      }
+    }
+    refresh();
+    button.onclick = () => {
+      enabled = !enabled;
+      writeRaw(key, enabled ? '1' : '0');
+      refresh();
+    };
   }
-
-  hud.setFullscreenVisible(fsEnabled);
-  if (fsButton) {
-    fsButton.addEventListener('click', (e) => {
-      e.preventDefault();
-      toggleFullscreen();
-    });
+  padOption(split, CONFIG.storage.splitKey, 'SEPARATE', 'SWIPE');
+  padOption(document.getElementById('large-pads'), CONFIG.storage.largeKey, 'LARGE', 'NORMAL');
+  opacity.value = readNumber(CONFIG.storage.opacityKey) || 100;
+  function updatePads() {
+    document.body.style.setProperty('--pad-opacity', opacity.value / 100);
+    document.getElementById('pad-value').textContent = opacity.value + '%';
   }
+  updatePads();
+  opacity.oninput = () => { updatePads(); writeRaw(CONFIG.storage.opacityKey, opacity.value); };
 
-  function onFullscreenChange() {
-    if (fsButton) fsButton.setAttribute('aria-pressed', isFullscreen() ? 'true' : 'false');
-    setTimeout(onResize, 80);
-  }
-  document.addEventListener('fullscreenchange', onFullscreenChange);
-  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-
-  // ---- viewport / portrait lock
+  // Browser bars can shrink the visible area without changing orientation.
+  let redraw = true;
   function onResize() {
-    renderer.resize(window.innerWidth, window.innerHeight);
-    const portrait = window.innerHeight > window.innerWidth * 1.05;
-    document.body.classList.toggle('portrait-lock', portrait);
-    checkAvailability();
+    const v = window.visualViewport;
+    const width = Math.round(v?.width || innerWidth), height = Math.round(v?.height || innerHeight);
+    const body = document.body;
+    body.style.width = width + 'px';
+    body.style.height = height + 'px';
+    body.style.setProperty('--visible-height', height + 'px');
+    body.style.left = (v?.offsetLeft || 0) + 'px';
+    body.style.top = (v?.offsetTop || 0) + 'px';
+    body.classList.toggle('short', height <= CONFIG.display.compactHeight);
+    renderer.resize(width, height);
+    redraw = true;
+    const portrait = innerHeight > innerWidth * 1.05;
+    if (body.classList.contains('portrait-lock') !== portrait) {
+      body.classList.toggle('portrait-lock', portrait);
+      checkAvailability();
+    }
   }
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('scroll', onResize);
 
   // ---- state changes
   function resetRace() {
@@ -466,6 +513,7 @@ function boot() {
     paused = false;
     settingsOpen = false;
     resetRace();
+    audio.setAwake(true);
     audio.unlock();
     hud.showRace();
     race.records = !testMode;
@@ -481,7 +529,6 @@ function boot() {
     state = 'race';
     syncCameraBody();
     requestWake();
-    maybeAutoFullscreen();
     maybeShowHint();
   }
 
@@ -965,8 +1012,8 @@ function boot() {
     state = 'mp';
     syncCameraBody();
     requestWake();
+    audio.setAwake(true);
     audio.unlock();
-    maybeAutoFullscreen();
     maybeShowHint();
   }
 
@@ -1107,6 +1154,7 @@ function boot() {
     const hpRes = car.updateHealth(h, track, H);
     if (hpRes === 'respawned') {
       mp.wasWrecked = false;
+      recovered();
       hud.toast('BACK ON TRACK', false);
     }
 
@@ -1235,7 +1283,7 @@ function boot() {
     if (box && !box.classList.contains('hidden')) return;
     const tgt = e.target;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
-    if (e.repeat) return;
+    if (e.repeat || tgt?.hasAttribute?.('data-screen')) return;
     if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const soloOk = state === 'race' && !paused && !race.finishShown;
       const mpOk = state === 'mp' && mp && mp.phase === 'race' && !paused;
@@ -1282,6 +1330,11 @@ function boot() {
     }
   });
 
+  function recovered() {
+    audio.onCombat('respawn');
+    renderer.combatView?.recovery(car.x, car.z, combat.self);
+  }
+
   // ---- fixed-step race logic
   function stepRace(h) {
     events.length = 0;
@@ -1296,7 +1349,7 @@ function boot() {
       stepInput.coast = false;
     }
     if (!car.wrecked) car.step(h, stepInput, track, events);
-    if (combat.test) car.updateHealth(h, track);
+    if (combat.test && car.updateHealth(h, track) === 'respawned') recovered();
 
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
@@ -1314,7 +1367,12 @@ function boot() {
     if (combat.test) {
       combat.local.finished = race.finished;
       combat.observe(0, car, race.lapTimes.length, race.started);
+      const alive = !car.wrecked;
       combat.step(h, race.raceTime);
+      if (alive && car.wrecked) {
+        renderer.onWreck(car);
+        audio.onWreck();
+      }
     }
 
     for (let i = 0; i < race.events.length; i++) {
@@ -1339,6 +1397,16 @@ function boot() {
     }
   }
 
+  function updateHud(now) {
+    hudInfo.now = now;
+    hudInfo.nitro = pose.nitro;
+    hudInfo.drifting = pose.drifting;
+    hudInfo.charged = pose.driftTime >= CONFIG.car.driftBoostMinTime;
+    hudInfo.braking = pose.braking;
+    hudInfo.guard = car.attackProtect > 0;
+    hud.update(hudInfo);
+  }
+
   function drawRace(now, dt, mode, frozen) {
     const measure = monitor.stats && !frozen && !paused && !race.finished &&
       (state === 'race' || mp?.phase === 'race');
@@ -1350,7 +1418,8 @@ function boot() {
 
   // ---- main loop (fixed 60 Hz physics, interpolated rendering)
   let last = performance.now();
-  let clock = 0;
+  let clock = 0, lastIdle = -Infinity;
+  let wasFrozen = false;
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -1377,12 +1446,26 @@ function boot() {
     }
     const mpPhase = mp ? mp.phase : 'lobby';
 
+    // Only throttle idle drawing, after session updates. Leave input, active
+    // play (including the online race menu) and heartbeat cadence untouched.
+    const racing = online ? mpPhase === 'race' || mpPhase === 'countdown' : state === 'race' && !race.finishShown;
+    audio.setAwake(racing && !frozen);
+    const unchanged = wasFrozen && frozen && !redraw;
+    wasFrozen = frozen;
+    if (hidden || portrait || unchanged) return;
+    if (!racing && !redraw && now - lastIdle < 1000 / CONFIG.display.idleHz - 1) {
+      clock += dt;
+      return;
+    }
+    if (!racing) lastIdle = now;
+    redraw = false;
+
     // Audio: engine / drift / scrape follow the car; silent in menu, pause
     // and when the tab is hidden. Online the race keeps running while the
     // pause/leave menu is open, so the engine stays live.
     const a = audioState;
     if (state === 'race') {
-      a.active = !paused && !race.finished && !hidden && !portrait;
+      a.active = !paused && !car.wrecked && !race.finished && !hidden && !portrait;
     } else if (online) {
       a.active = mpPhase === 'race' && !frozen && !car.wrecked && !race.finished;
     } else {
@@ -1391,6 +1474,8 @@ function boot() {
     a.speed = pose.speed;
     a.accel = pose.longAccel;
     a.skid = Math.hypot(car.bargeX, car.bargeZ);
+    a.nitro = !!pose.nitro;
+    a.braking = !!pose.braking;
     a.boosting = !!pose.boosting;
     a.drifting = !!pose.drifting;
     a.slip = pose.slipAngle || 0;
@@ -1428,7 +1513,7 @@ function boot() {
       hudInfo.x = pose.x;
       hudInfo.z = pose.z;
       hudInfo.yaw = pose.yaw;
-      hud.update(hudInfo);
+      updateHud(now);
       drawRace(now, dt, 'race', frozen);
     } else if (online) {
       if (mp && mp.phase === 'race') {
@@ -1478,7 +1563,7 @@ function boot() {
         hudInfo.respawnTimer = car.respawnTimer;
         hudInfo.protected = car.protectTimer > 0;
         hudInfo.protectTimer = car.protectTimer;
-        hud.update(hudInfo);
+        updateHud(now);
       }
       const rmode = mpPhase === 'lobby' || mpPhase === 'waiting' ? 'idle' : 'race';
       drawRace(now, dt, rmode, frozen);
@@ -1495,13 +1580,16 @@ function boot() {
   renderer.setCarColor(colour);
   hud.setColour(colour);
   hud.setBest(race.bestLap);
-  onResize();
+  syncScreen();
   applyCameraView(cameraView, false);
   hud.showMenu();
   renderer.enterMenu(pose);
   state = 'menu';
   last = performance.now();
   requestAnimationFrame(frame);
+  // A slow CDN can finish after the fallback timer. A successful boot
+  // must not leave a stale loading error intercepting the menu.
+  document.getElementById('error-box').classList.add('hidden');
   window.__wrBooted = true;
 
   const url = new URL(window.location.href);

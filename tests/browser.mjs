@@ -48,6 +48,9 @@ async function client(query = '') {
   const p = await ctx.newPage();
   p.setDefaultTimeout(30000);
   p.setDefaultNavigationTimeout(30000);
+  p.on('requestfailed', r => {
+    if (r.failure()?.errorText !== 'net::ERR_ABORTED') errors.push(r.failure()?.errorText);
+  });
   p.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
   p.on('console', e => { if (e.type() === 'error') { console.error(e.text()); errors.push(e.text()); } });
   await p.addInitScript(quality => {
@@ -175,11 +178,15 @@ async function profile() {
     console.log('HP', await each(p => p.evaluate(() => __wrDebug.combat.players.filter(p=>p.present).map(p=>p.pose?.health))));
   }
   if (process.env.FINISH) {
-    await each(p => p.waitForFunction(() => __wrDebug.session.phase === 'results', null, { timeout: 240000 }));
+    await each(p => p.waitForFunction(() => __wrDebug.session?.phase !== 'race', null, { timeout: 240000 }));
+    for (const p of pages) assert.equal(await p.evaluate(()=>__wrDebug.session?.phase),'results',
+      await p.innerText('#menu-msg'));
     const results = await each(p => p.evaluate(() => __wrDebug.session.race.results));
     if (mixed) assert.deepEqual(...results);
     assert.equal(results[0].length, 6);
     console.log('results', results[0].map(x => x.totalTime));
+    await toggleScreen(h,'#screen-mode',true);
+    await toggleScreen(h,'#screen-mode',false);
     if (process.env.MONITOR) {
       await h.click('#perf-open');
       console.log(await h.innerText('#perf-data'));
@@ -201,7 +208,241 @@ async function profile() {
   console.log('program counts by first use', await each(p=>p.evaluate(()=>programs.map(([t,n])=>[Math.round(t-programs[0][0]),n]))));
 }
 async function shot(p, name) {
-  if (process.env.SHOTS) await p.screenshot({ path: join(tmpdir(), 'wr64-' + name + '.png') });
+  if (process.env.SHOTS) await p.screenshot({ path: join(tmpdir(), 'wr65-' + name + '.png') });
+}
+
+async function toggleScreen(p, selector, active) {
+  await p.click(selector);
+  await p.waitForFunction(value => !!document.fullscreenElement === value &&
+    document.querySelector('[data-screen]').getAttribute('aria-pressed') === String(value), active);
+  assert.equal(await p.getAttribute(selector,'aria-label'),active ? 'Exit fullscreen' : 'Fullscreen');
+}
+
+async function feedbackQA() {
+  const p = await client('testmode=1');
+  const read = fn => p.evaluate(fn);
+  await p.click('#nickname-input');
+  await p.keyboard.type('qweasd');
+  assert.equal(await p.inputValue('#nickname-input'),'qweasd');
+  await p.click('#menu-settings-btn');
+  await p.click('#settings-close-btn');
+  await read(()=>{
+    const r = __wrDebug.renderer, frame = r.frame.bind(r);
+    window.drawn = 0;
+    r.frame = (...args) => { drawn++; frame(...args); };
+  });
+  async function idle(name) {
+    await p.waitForTimeout(250);
+    await read(()=>{ window.drawn=0; });
+    await p.waitForTimeout(2000);
+    const data = await read(()=>[drawn,__wrDebug.audio.ctx.state]);
+    console.log(name,data);
+    assert.equal(data[1],'suspended');
+    assert(data[0] <= (name==='menu'?44:1));
+  }
+  await idle('menu');
+  await p.click('#start-btn');
+  await p.waitForFunction(()=>__wrDebug.audio.ctx.state==='running');
+  await read(()=>{
+    const {audio,car,combat:c,renderer:r,track}=__wrDebug;
+    const a = track.sampleAt(10,{});
+    Object.assign(car,{x:a.x,z:a.z,yaw:a.yaw});
+    car._settle(track);
+    car.step=()=>{};
+    window.log=[];
+    const sound=audio.onCombat.bind(audio);
+    audio.onCombat=(kind,...args)=>{
+      const n=audio.voices;
+      sound(kind,...args);
+      log.push([kind,audio.voices-n]);
+    };
+    window.initialPrograms=r.gl.info.programs.length;
+  });
+  const outcomes=[];
+  for (const quality of ['high','low']) {
+    await p.evaluate(q=>__wrDebug.setGraphics(q),quality);
+    const result=[];
+    for (const kind of ['repair','nitro','shield','missile','bolts','mine','shockwave','storm']) {
+      await p.evaluate(k=>{
+        const {combat:c,car}=__wrDebug;
+        c.local.slots.fill(null);
+        c.local.slots[0]=k; c.select(0);
+        if(k==='repair') car.health=42;
+        window.log.length=0;
+      },kind);
+      await p.click('#fire-button');
+      const data=await p.evaluate(k=>{
+        const {combat:c,car,renderer:r}=__wrDebug;
+        return [log.some(([name,voices])=>name===k && voices>0),
+          r.combatView.bursts.some(b=>b.kind===k && b.active),
+          c.local.slots[0], c.local.charges[0],car.health];
+      },kind);
+      assert(data[0]&&data[1],JSON.stringify([kind,data]));
+      result.push(data.slice(2));
+      await p.waitForTimeout(220);
+      if (quality==='high') await shot(p,'feedback-'+kind);
+    }
+    outcomes.push(result);
+    await p.waitForTimeout(1700);
+    await p.keyboard.press('Escape');
+    await idle('paused');
+    await p.click('#restart-btn');
+    assert(await read(()=>!__wrDebug.combat.shots.some(s=>s.active) &&
+      !__wrDebug.renderer.combatView.bursts.some(b=>b.active)));
+    await read(()=>{__wrDebug.car.step=()=>{};});
+  }
+  assert.deepEqual(...outcomes);
+  const levels=await read(()=>{
+    const {audio:a}=__wrDebug;
+    const defaults=[a.musicVolume,a.soundVolume];
+    a.setMusicVolume(0); a.setSoundVolume(0);
+    const n=a.voices;
+    a.onCombat('missile');
+    const muted=a.voices===n;
+    a.setSoundVolume(1);
+    for(let i=0;i<80;i++) a.onCombat('storm','storm',.5,-1);
+    const remote=a.voices;
+    for(let i=0;i<80;i++) a.onCombat('storm','storm',1,1);
+    return [...defaults,muted,remote,a.voices];
+  });
+  console.log('item parity',outcomes[0],'defaults, muted, voice caps',levels);
+  assert.deepEqual(levels,[1,1,true,14,36]);
+  await p.waitForFunction(()=>__wrDebug.audio.voices===0);
+  await read(()=>{
+    const {car,combat:c}=__wrDebug;
+    car.applyDamage(100);
+    c.step(0,c.now);
+  });
+  await p.waitForFunction(()=>__wrDebug.car.wrecked);
+  await p.waitForFunction(()=>__wrDebug.car.protectTimer>0);
+  assert(await read(()=>__wrDebug.car.health===100 && log.some(([k])=>k==='respawn')));
+  const counts=await read(()=>[initialPrograms,__wrDebug.renderer.gl.info.programs.length]);
+  console.log('programs before and after',counts);
+  await p.keyboard.press('Escape');
+  await p.click('#pause-settings-btn');
+  for (const id of ['music','sfx']) await p.locator('#'+id+'-volume').fill('0');
+  await p.reload();
+  await p.waitForFunction(()=>window.__wrDebug);
+  assert.deepEqual(await read(()=>[__wrDebug.audio.musicVolume,__wrDebug.audio.soundVolume]),[0,0]);
+}
+
+async function layoutQA() {
+  const p = await client('testmode=1');
+  const cdp = await p.context().newCDPSession(p);
+  const touch = (type,touchPoints) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const point = async selector => {
+    const b = await p.locator(selector).boundingBox();
+    return {x:b.x+b.width/2,y:b.y+b.height/2};
+  };
+  const check = async () => {
+    await p.waitForFunction(()=>document.body.clientWidth===innerWidth && document.body.clientHeight===innerHeight);
+    const bad = await p.evaluate(() => {
+      const buttons = [...document.querySelectorAll('.steer-btn,#brake-button,.triggers button,#slots button,.hud-meta button,#minimap,.speedo,#selected-item')];
+      const seen = [], errors = [];
+      for (const el of buttons) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const id = el.id || el.className || 'slot';
+        if (r.left<0 || r.right>innerWidth+1 || r.top<0 || r.bottom>innerHeight+1) errors.push(id+' clipped');
+        for (const [other,c] of seen) if (r.x<c.right && r.y<c.bottom && r.right>c.left && r.bottom>c.top)
+          errors.push([id,other,r.toJSON(),c.toJSON()]);
+        seen.push([id,r]);
+        if (el.matches('.speedo,#minimap,#selected-item')) continue;
+        if (Math.min(r.width,r.height)<43.9) errors.push(id+' too small');
+        for (const f of [.25,.5,.75]) for (const g of [.25,.5,.75]) {
+          const hit = document.elementFromPoint(r.x+r.width*f,r.y+r.height*g);
+          if (!el.contains(hit)) errors.push([id,hit?.id,hit?.tagName]);
+        }
+      }
+      return errors;
+    });
+    assert.deepEqual(bad.slice(0,3),[]);
+  };
+  await toggleScreen(p,'#screen-mode',true);
+  await p.evaluate(()=>document.exitFullscreen());
+  await p.waitForSelector('#screen-mode[aria-pressed=false]');
+  await p.click('#menu-settings-btn');
+  await toggleScreen(p,'#screen-mode',true);
+  await toggleScreen(p,'#screen-mode',false);
+  await p.click('#settings-close-btn');
+  await p.click('#start-btn');
+  assert(!await p.evaluate(()=>!!document.fullscreenElement));
+  await p.waitForTimeout(350);
+  for (const split of [false,true]) {
+    if (split) {
+      await p.click('#pause-btn');
+      await toggleScreen(p,'#screen-mode',true);
+      await toggleScreen(p,'#screen-mode',false);
+      await p.click('#pause-settings-btn');
+      await p.click('#split-fire');
+      await p.click('#large-pads');
+      await p.locator('#pad-opacity').fill('75');
+      await p.click('#settings-close-btn');
+      await p.click('#resume-btn');
+      await p.waitForTimeout(350);
+    }
+    for (const [width,height] of [[667,375],[667,240],[844,260],[844,390],[1366,768],[667,326]]) {
+      await p.setViewportSize({width,height});
+      for (const safe of [false,true]) {
+        await p.evaluate(safe=>{
+          document.body.style.cssText += safe ? ';--sal:38px;--sar:38px;--sat:8px;--sab:20px' :
+            ';--sal:0px;--sar:0px;--sat:0px;--sab:0px';
+        },safe);
+        for (let i=0;i<4;i++) {
+          await check();
+          if (i===3 && safe && split) await shot(p,'driver-safe-'+height);
+          if (!i && safe) await shot(p,'layout-'+height+'-'+split);
+          await p.click('#camera-btn');
+        }
+      }
+      console.log(width,height,split,'centres, edges, sizes, safe, cameras');
+    }
+    await p.setViewportSize({width:667,height:240});
+    await p.evaluate(()=>{
+      const c = __wrDebug.combat;
+      window.shots = [];
+      c.fire = back => shots.push(back);
+      c.local.slots[0]='missile'; c.local.selected=0; c.revision++;
+    });
+    await p.waitForTimeout(80);
+    const fingers = await Promise.all(['[data-side=right]','#brake-button',split?'#rear-button':'#fire-button'].map(point));
+    await touch('touchStart',fingers);
+    assert(await p.evaluate(()=>__wrDebug.input.state.steer===1 && __wrDebug.input.state.brake));
+    await touch('touchEnd',[]);
+    assert.deepEqual(await p.evaluate(()=>shots),[split]);
+    const fire = await point('#fire-button');
+    await touch('touchStart',[fire]);
+    await touch('touchCancel',[]);
+    await p.click('#fire-button');
+    assert.deepEqual(await p.evaluate(()=>shots),[split,false]);
+    await toggleScreen(p,'#fullscreen-btn',true);
+    await check();
+    await toggleScreen(p,'#fullscreen-btn',false);
+    assert(await p.evaluate(()=>!__wrDebug.paused && !__wrDebug.input.state.steer &&
+      !__wrDebug.input.state.brake && shots.length===2));
+  }
+  await p.reload();
+  await p.waitForFunction(()=>window.__wrDebug);
+  assert(await p.evaluate(()=>__wrDebug.input.split && document.body.matches('.large-pads') &&
+    document.querySelector('#pad-opacity').value==='75'));
+  await p.evaluate(()=>Object.defineProperty(document,'fullscreenEnabled',{configurable:true,value:false}) && true);
+  await p.click('#screen-mode');
+  assert.match(await p.innerText('#screen-status'),/unavailable/);
+  await p.addInitScript(()=>{ Element.prototype.requestFullscreen = async () => { throw Error('fixture'); }; });
+  await p.reload();
+  await p.waitForFunction(()=>window.__wrDebug);
+  await p.click('#screen-mode');
+  assert.match(await p.innerText('#screen-status'),/denied/);
+  for (const skill of ['easy','medium','hard']) {
+    await p.selectOption('#solo-ai',skill);
+    await p.click('#compete-btn');
+    await p.waitForFunction(()=>__wrDebug.session.phase==='race');
+    assert.equal(await p.evaluate(()=>__wrDebug.session.race.nums.length),6);
+    await check();
+    await p.click('#pause-btn');
+    await p.click('#pause-menu-btn');
+  }
+  console.log('fullscreen API, external exit via document, simulated unavailable/denied, split, triple touch and all difficulties');
 }
 
 async function onlineQA() {
@@ -209,6 +450,10 @@ async function onlineQA() {
   const each = fn => Promise.all([h,g].map(fn));
   const phase = (p, phase) => p.waitForFunction(x => __wrDebug.session?.phase === x, phase);
   await g.waitForFunction(() => __wrDebug.session.link.fastOpen);
+  for (const p of [h,g]) {
+    await toggleScreen(p,'#screen-mode',true);
+    await toggleScreen(p,'#screen-mode',false);
+  }
   console.log('route', await g.evaluate(() => __wrDebug.session.link.route));
   await g.evaluate(() => {
     const link = __wrDebug.session.link;
@@ -226,6 +471,16 @@ async function onlineQA() {
   await h.waitForTimeout(800);
   await h.setViewportSize({width:844,height:390});
   await each(p => phase(p,'race'));
+  for (const p of [h,g]) {
+    const before = await p.evaluate(()=>__wrDebug.session.race.startAt);
+    await toggleScreen(p,'#fullscreen-btn',true);
+    await p.evaluate(()=>document.exitFullscreen());
+    await p.setViewportSize({width:667,height:240});
+    await p.waitForSelector('#fullscreen-btn[aria-pressed=false]');
+    await p.click('#camera-btn');
+    assert.equal(await p.evaluate(()=>!__wrDebug.session.hold && __wrDebug.session.race.startAt),before);
+    await p.setViewportSize({width:844,height:390});
+  }
   await each(p => p.evaluate(() => {
     const { car, track, session, combat } = __wrDebug;
     const pos = track.sampleAt(10 + 33 * session.selfNum, {});
@@ -234,6 +489,12 @@ async function onlineQA() {
     car.step = () => {};
     combat.players[0].slots[0] = combat.players[1].slots[0] = 'missile';
     combat.local.selected = 0;
+    window.receipts = [];
+    const cue = combat.cue;
+    combat.cue = (...args) => {
+      if (args[3] === combat.self) receipts.push(args[0]);
+      cue(...args);
+    };
     window.warnings = [];
     new MutationObserver(() => warnings.push(document.querySelector('#threat').textContent))
       .observe(document.querySelector('#threat'), {childList:true});
@@ -248,6 +509,21 @@ async function onlineQA() {
   await h.waitForTimeout(500);
   for (const hp of await each(p => p.evaluate(() => __wrDebug.combat.players.slice(0,2).map(p => p.health))))
     assert.deepEqual(hp,[65,65]);
+  for (const p of [h,g]) {
+    assert.deepEqual(await p.evaluate(()=>['confirm','impact'].map(k=>receipts.filter(v=>v===k).length)),[1,1]);
+    await p.evaluate(()=>{
+      const c = __wrDebug.combat;
+      for (const player of c.players.slice(0,2)) player.slots[0] = player.num ? 'shield' : 'missile';
+      c.local.selected = 0; c.revision++;
+    });
+  }
+  await g.keyboard.press('e');
+  await h.waitForFunction(()=>__wrDebug.combat.players[1].shield>__wrDebug.combat.now);
+  await h.keyboard.press('e');
+  await h.waitForFunction(()=>receipts.includes('denied'));
+  await g.waitForFunction(()=>receipts.includes('block'));
+  for (const p of [h,g]) assert.equal(await p.evaluate(()=>__wrDebug.car.health),65);
+  console.log('fullscreen retained race, receipts once and Shield blocked');
   await g.keyboard.press('Escape');
   const clock = await g.evaluate(() => __wrDebug.race.raceTime);
   await g.click('#pause-settings-btn');
@@ -361,6 +637,7 @@ async function controlsQA() {
     await p.evaluate(k=>{
       const {combat,car}=__wrDebug;
       combat.local.slots[combat.local.selected]=k;
+      combat.revision++;
       if(k==='repair') car.health=42;
     },kind);
     await p.click('#fire-button');
@@ -380,6 +657,8 @@ async function controlsQA() {
   await p.waitForFunction(()=>window.__wrDebug);
   await enable(p);
   await p.click('#start-btn');
+  await toggleScreen(p,'#fullscreen-btn',true);
+  await toggleScreen(p,'#fullscreen-btn',false);
   await p.waitForTimeout(1500);
   assert(!await read(()=>__wrDebug.combat.active));
   await read(()=>{
@@ -391,6 +670,8 @@ async function controlsQA() {
     };
   });
   await p.waitForSelector('#finish-overlay:not(.hidden)');
+  await toggleScreen(p,'#screen-mode',true);
+  await toggleScreen(p,'#screen-mode',false);
   const best = await read(()=>__wrDebug.race.bestLap);
   assert(best>0);
   await p.click('#perf-open');
@@ -403,7 +684,9 @@ async function controlsQA() {
 }
 
 try {
-  if (mode === 'online') await onlineQA();
+  if (mode === 'feedback') await feedbackQA();
+  else if (mode === 'layout') await layoutQA();
+  else if (mode === 'online') await onlineQA();
   else if (mode === 'controls') await controlsQA();
   else await profile();
   assert.deepEqual(errors, []);

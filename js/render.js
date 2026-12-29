@@ -2309,7 +2309,8 @@ export class Renderer {
     const burst = pose.nitro ? cc.boostFovAdd + cc.nitroFov : pose.boosting ? cc.boostFovAdd : 0;
     const fovTarget = !this.motionEnabled ? (view.fov + view.fovMax) / 2 : clamp(
       view.fov + (view.fovMax - view.fov) * Math.pow(Math.min(sr, 1), 1.35)
-        + burst + (pose.drifting ? cc.driftFovAdd : 0) + load * cc.loadFov,
+        + burst + (pose.drifting ? cc.driftFovAdd : 0) + load * cc.loadFov
+        - (pose.braking && !pose.drifting ? CONFIG.speedFx.brakingFov * sr : 0),
       view.fov, view.fovMax + cc.boostFovAdd + cc.nitroFov
     );
     cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-cc.fovStiffness * dt));
@@ -2400,7 +2401,7 @@ export class Renderer {
       return;
     }
     fx.mesh.visible = true;
-    fx.phase = (fx.phase + dt * sf.streakSpeed * (0.55 + 0.55 * fx.boost + 0.2 * fx.normal)) % 1;
+    fx.phase = (fx.phase + dt * sf.streakSpeed * (pose.nitro ? sf.nitroRate : 1) * (0.55 + 0.55 * fx.boost + 0.2 * fx.normal)) % 1;
 
     const halfH = Math.tan((this.camera.fov * Math.PI) / 360);
     const halfW = halfH * (this.camera.aspect || 1.7);
@@ -2507,7 +2508,8 @@ export class Renderer {
           r, g, b, 0.4 + Math.random() * 0.3, 2.2, 1.4
         );
       }
-      acc.spark += dt * (slip > 0.22 ? 26 : 0) * fxK;
+      const charged = pose.drifting && pose.driftTime >= CONFIG.car.driftBoostMinTime;
+      acc.spark += dt * (charged ? 34 : slip > 0.22 ? 26 : 0) * fxK;
       while (acc.spark >= 1) {
         acc.spark -= 1;
         acc.flip ^= 1;
@@ -2519,7 +2521,7 @@ export class Renderer {
           tvx * 0.35 + (Math.random() - 0.5) * 3.2 - rx * side * 1.4,
           1.2 + Math.random() * 2.6,
           tvz * 0.35 + (Math.random() - 0.5) * 3.2 - rz * side * 1.4,
-          tc.r * 1.5 + 0.4, tc.g * 1.5 + 0.4, tc.b * 1.5 + 0.4,
+          charged ? 2 : tc.r * 1.5 + 0.4, charged ? 1.3 : tc.g * 1.5 + 0.4, charged ? .12 : tc.b * 1.5 + 0.4,
           0.28 + Math.random() * 0.25, 1.6, -10
         );
       }

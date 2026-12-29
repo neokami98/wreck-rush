@@ -114,11 +114,19 @@ export class CombatView {
     this.waves.setColorAt(0, this.tint.missile);
     this.shards = batch(this.group, new THREE.OctahedronGeometry(1).scale(.08, .24, .07),
       0xffe2b4, C.fx.shards * C.fx.bursts);
+    // A single shared batch of tapered strokes for fins, exhaust, arcs,
+    // defensive feedback and the repair symbol. Never allocate during a hit.
+    this.beams = batch(this.group, new THREE.OctahedronGeometry(1), 0xffffff, C.fx.beamCount, .87);
+    this.beams.material.blending = THREE.AdditiveBlending;
+    this.beams.setColorAt(0, this.tint.missile);
+    this.hot = new THREE.Color(0xffedcf);
+    this.ice = new THREE.Color(0x8dfaff);
     this.recoil = game.players.map(() => ({}));
   }
 
   reset() {
     this.cursor = 0;
+    this.beams.count = this.halos.count = 0;
     for (const b of this.bursts) b.active = false;
     for (const a of this.recoil) a.at = a.block = -Infinity;
     const r = this.renderer;
@@ -137,6 +145,14 @@ export class CombatView {
     b.at = this.game.now;
     b.x = x; b.z = z;
     b.kind = kind; b.num = num; b.hit = hit;
+    b.recovery = false;
+    b.yaw = this.game.players[num]?.pose?.yaw || 0;
+    return b;
+  }
+
+  recovery(x, z, num) {
+    if (!this.game) return;
+    this._burst(x, z, 'shield', num, false).recovery = true;
   }
 
   launch(kind, x, z, num, back) {
@@ -147,7 +163,8 @@ export class CombatView {
       x += Math.sin(c.yaw) * d;
       z += Math.cos(c.yaw) * d;
     }
-    this._burst(x, z, kind, num, false);
+    const b = this._burst(x, z, kind, num, false);
+    if (back) b.yaw += Math.PI;
     if (kind === 'repair' || kind === 'nitro' || kind === 'missile') {
       const color = this.tint[kind], repair = kind === 'repair';
       for (let i = 0; i < (this.renderer.lowFx ? 5 : 16); i++) {
@@ -168,7 +185,15 @@ export class CombatView {
     const r = this.renderer;
     const kind = blocked ? 'shield' : attack?.kind || 'missile';
     const color = this.tint[kind], cfg = C.reaction[kind];
-    this._burst(x, z, kind, num, true);
+    const burst = this._burst(x, z, kind, num, true);
+    burst.yaw = attack?.yaw ?? burst.yaw;
+    if (!r.lowFx && (kind === 'missile' || kind === 'mine')) {
+      for (let i = 0; i < C.fx.smokeCount; i++) {
+        const a = i * 2.4;
+        r.puffs.emit(x, .44, z, Math.cos(a) * 3, 2 + i * .5, Math.sin(a) * 3,
+          .32, .18, .27, .46 + i * .047, 1.8, -.8);
+      }
+    }
     const a = this.recoil[num], c = this.game.players[num]?.pose;
     if (a && blocked) a.block = this.game.now;
     if (a && c && cfg) {
@@ -205,6 +230,57 @@ export class CombatView {
     spring.position.y = a.hit ? cfg.lift * Math.max(-.14, wave) : 0;
   }
 
+  // Local Z is the long axis. All visual work is bounded independently of
+  // shot/contact processing. Low keeps the primary silhouette and cue.
+  _beam(x, y, z, yaw, pitch, length, width, tint) {
+    const pool = this.beams;
+    if (pool.count >= C.fx.beamCount) return;
+    const obj = this.transform;
+    obj.rotation.set(pitch, yaw, 0, 'YXZ');
+    obj.position.set(x, y, z);
+    obj.scale.set(width, width, length * .5);
+    obj.updateMatrix();
+    pool.setMatrixAt(pool.count, obj.matrix);
+    pool.setColorAt(pool.count++, tint);
+  }
+
+  _flare(b, x, z, u) {
+    const tint = this.tint[b.kind], low = this.renderer.lowFx;
+    const fade = 1 - u;
+    if (b.kind === 'repair') {
+      const y = .7 + 2.1 * u;
+      this._beam(x, y, z, b.yaw, -Math.PI/2, 1.8, .23 * fade, tint);
+      this._beam(x, y, z, b.yaw + Math.PI/2, 0, 1.8, .23 * fade, tint);
+      return;
+    }
+    if (b.kind === 'shield') {
+      const n = low ? 4 : 8;
+      for (let i = 0; i < n; i++) {
+        const a = i * 2*Math.PI/n + u;
+        const d = b.recovery ? 3.6 - u*2 : 2.4;
+        this._beam(x + Math.sin(a)*d, .25 + u, z + Math.cos(a)*d, a,
+          -Math.PI/2, (b.hit ? 3 : 1.7)*fade, .09, this.ice);
+      }
+      return;
+    }
+    if (b.kind === 'nitro') {
+      for (let side = -1; side <= 1; side += 2) this._beam(x + Math.cos(b.yaw)*side*.7, .38,
+        z - Math.sin(b.yaw)*side*.7, b.yaw, 0, 5*fade, .24*fade, this.ice);
+      return;
+    }
+    if (u * C.fx.duration > C.fx.flareTime) return;
+    const mine = b.kind === 'mine', storm = b.kind === 'storm';
+    const n = low ? 3 : b.kind === 'bolts' ? 4 : 8;
+    for (let i = 0; i < n; i++) {
+      const a = b.yaw + i * 2*Math.PI/n;
+      const radius = (b.hit ? 1 + 6*u : .5 + 2*u) * (storm ? .42 : 1);
+      const pitch = storm || mine ? -1.25 : b.kind === 'shockwave' ? 0 : -(i%3)*.32;
+      this._beam(x + Math.sin(a)*radius, .7 + (mine || storm ? u*4 : u*(i%3)),
+        z + Math.cos(a)*radius, a, pitch, (b.hit ? 4 : 1.6)*fade,
+        .13*fade, i%2 ? tint : this.hot);
+    }
+  }
+
   _effects(now) {
     let waves = 0, flashes = 0, shards = 0;
     for (const b of this.bursts) {
@@ -215,6 +291,7 @@ export class CombatView {
       const pose = (heal || shield) && this.game.players[b.num]?.pose;
       const x = pose ? pose.x : b.x, z = pose ? pose.z : b.z;
       const radius = heal ? 1.65 : shield ? 2 + u : (b.hit ? 4.6 : 2.1) * Math.sqrt(u);
+      this._flare(b, x, z, u);
       const scale = b.kind === 'bolts' ? .46 : 1;
       this._put(this.waves, waves, x, heal ? .15 + u * 1.7 : .16, z, -Math.PI / 2, 0, radius * scale);
       this.waves.setColorAt(waves++, this.tint[b.kind]);
@@ -239,7 +316,7 @@ export class CombatView {
   _put(batch, index, x, y, z, pitch, yaw, size) {
     const obj = this.transform;
     obj.position.set(x, y, z);
-    obj.rotation.set(pitch, yaw, 0);
+    obj.rotation.set(pitch, yaw, 0, 'XYZ');
     obj.scale.setScalar(size);
     obj.updateMatrix();
     batch.setMatrixAt(index, obj.matrix);
@@ -250,6 +327,7 @@ export class CombatView {
     const game = this.game, r = this.renderer;
     if (!game) return;
     const now = game.now, car = game.local.pose;
+    this.beams.count = 0;
     this._effects(now);
     const limit = C.drawDistance * C.drawDistance;
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
@@ -301,6 +379,9 @@ export class CombatView {
       const dx = s.x - car.x, dz = s.z - car.z;
       if (dx * dx + dz * dz > limit) continue;
       if (s.kind === 'mine') {
+        const a = now * 3;
+        this._beam(s.x, .55 + s.height, s.z, a, 0, 1.5, .14, this.hot);
+        this._beam(s.x, .55 + s.height, s.z, a+Math.PI/2, 0, 1.5, .14, this.hot);
         this._put(this.mines, mines, s.x, .24 + s.height, s.z, 0, now, 1);
         this._put(this.pulses, mines++, s.x, .46 + s.height, s.z, -Math.PI / 2, 0, .95 + .23 * Math.sin(now * 9));
       } else if (s.kind === 'shockwave') {
@@ -311,9 +392,21 @@ export class CombatView {
         this._put(this.shockRings, shock++, s.x, .12, s.z, -Math.PI / 2, 0, rad);
         if (!r.lowFx) this._put(this.shockRings, shock++, s.x, .4 + u, s.z, -Math.PI / 2, 0, rad * .86);
       } else if (s.kind === 'bolts') {
+        this._beam(s.x, 1.05, s.z, s.yaw, 0, 3.2, .105, this.hot);
         this._put(this.bolts, bolts, s.x, 1.05, s.z, 0, s.yaw, 1);
         this._put(this.boltTrails, bolts++, s.x, 1.05, s.z, 0, s.yaw, 1);
       } else {
+        const sx = Math.sin(s.yaw), sz = Math.cos(s.yaw);
+        const wake = Math.min(C.fx.wakeLength, (now - s.at) * C.missile.speed);
+        if (wake > 0) {
+          this._beam(s.x - sx*wake*.5, 1, s.z - sz*wake*.5, s.yaw, 0, wake, .25, this.hot);
+          if (!r.lowFx) for (let side = -1; side <= 1; side += 2) {
+            this._beam(s.x - sx + sz*side*.46, 1, s.z - sz - sx*side*.46,
+              s.yaw - side*.52, 0, 1.85, .18, this.tint.missile);
+            this._beam(s.x - sx*wake*.5 + sz*side*.55, .2, s.z - sz*wake*.5 - sx*side*.55,
+              s.yaw, 0, wake, .075, this.tint.missile);
+          }
+        }
         this._put(this.rockets, rockets, s.x, 1, s.z, 0, s.yaw, 1);
         this._put(this.trails, rockets++, s.x, 1, s.z, 0, s.yaw, 1);
         this._put(this.halos, halos++, s.x, 1, s.z, 0, r.cam.yaw, 5 + .5 * Math.sin(48 * now));
@@ -327,6 +420,7 @@ export class CombatView {
     }
     this.mines.count = this.pulses.count = mines;
     this.rockets.count = this.trails.count = rockets;
+    this.halos.count = halos;
     this.coils.count = coils;
     this.bolts.count = this.boltTrails.count = bolts;
     this.shockRings.count = shock;
@@ -348,6 +442,7 @@ export class CombatView {
           const u = Math.min(1, (now - q.warnUntil) / Math.max(.01, q.end - q.warnUntil));
           this._put(this.stormFills, fills++, q.x, .06, q.z, -Math.PI / 2, 0, q.r * 1.1);
           this._put(this.stormRings, rings++, q.x, .09, q.z, -Math.PI / 2, 0, q.r * (1 + .35 * u));
+          if (!r.lowFx) this._beam(q.x, 3, q.z, i+now*12, -1.2, 6, .19, this.ice);
           this._put(this.stormBolts, strikes++, q.x, 3.9, q.z, 0, now * 14 + i, 1);
         }
       }
@@ -355,5 +450,9 @@ export class CombatView {
     this.stormFills.count = fills;
     this.stormRings.count = rings;
     this.stormBolts.count = strikes;
+    if (this.beams.count) {
+      this.beams.instanceMatrix.needsUpdate = true;
+      this.beams.instanceColor.needsUpdate = true;
+    }
   }
 }

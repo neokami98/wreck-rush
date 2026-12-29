@@ -3,6 +3,7 @@
 export const VERSION = '0.6.4';
 
 export const CONFIG = {
+  display: { idleHz: 20, mapHz: 30, statusMs: 2800, compactHeight: 350 },
   monitor: {
     capacity: 32768,         // 128 KiB, percentiles over latest active intervals
     refreshMs: 1000,
@@ -114,6 +115,7 @@ export const CONFIG = {
   // audible at full speed, above the lowered engine, drift and scrape.
   audio: {
     master: 0.85,
+    voices: 36, remoteVoices: 14, brakeGain: .033, overrunGain: .012, pan: .72,
     musicLevel: 0.5,         // music bus (v0.3 was 0.17)
     sfxLevel: 0.9,
     engineMinHz: 52,
@@ -150,6 +152,7 @@ export const CONFIG = {
     minGlance: .46, maxSlip: .62, rearTransfer: .32,
     fx: {
       bursts: 22, shards: 7, duration: .46, suspension: .56, message: .85,
+      flareTime: .21, beamCount: 192, smokeCount: 5, wakeLength: 12,
       blockBuzz: 28, launchBuzz: 20, sparkCount: 26, lowShare: .3,
     },
     poolSize: 96, reportGrace: 1.5,
@@ -287,6 +290,7 @@ export const CONFIG = {
     streakLengthMin: 0.06,   // radial length in half-screen units
     streakLengthMax: 0.13,
     streakThickness: 0.0038,
+    nitroRate: 1.24, brakingFov: 1.4,
     streakSpeed: 1.5,        // outward cycles per second
   },
 
@@ -360,6 +364,7 @@ export const CONFIG = {
   ],
 
   storage: {
+    splitKey: 'wr_split_fire_v1', largeKey: 'wr_large_pads_v1', opacityKey: 'wr_pad_opacity_v1',
     bestLapPrefix: 'wr_best_lap_', // + map id + '_v' + map trackVersion
     carColorKey: 'wr_car_color_v1',
     cameraViewKey: 'wr_camera_view_v1',
