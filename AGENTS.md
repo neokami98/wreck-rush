@@ -12,7 +12,7 @@ Mobile-first 3D arcade combat racing and arena battle game for solo play and up 
 - Commit locally after each working step. For a gameplay release, after checks pass, bump VERSION in js/config.js and push to origin main. Documentation-only corrections do not change the runtime version. Never force push. If the push fails, do not retry or work around it; tell the user.
 
 ## Testing
-Run every applicable check in [the combat plan](docs/powerups.md#testing), including syntax and imports, all four Node suites (including `node tests/ai.mjs`), delayed and lossy health agreement, two-player browser firing and warnings, console errors, all cameras at both landscape sizes, High/Low frame time under effects and the listed regressions.
+Run every applicable check in [the combat plan](docs/powerups.md#testing) and [reproduction guide](tests/README.md), including syntax and imports, the four game suites, monitor suite, delayed and lossy health agreement, two-player browser firing and warnings, console errors, all cameras at both landscape sizes, High/Low frame time under effects and the listed regressions.
 
 ## Report
 Follow [the report requirements](docs/powerups.md#report). Record Pass, Fail or Not tested for each check, method, measurements and reasons for untested checks, changed files, problems, tuning choices and next-round checks. Never mark an unrun check Pass.
@@ -24,6 +24,7 @@ Smooth and quick to respond, lowest practical latency, high-quality immersive an
 - Plain HTML, CSS and JavaScript ES modules. No build step, no framework, no physics library, no server of our own.
 - Three.js (3D) and PeerJS (multiplayer) from a CDN, pinned to exact versions.
 - Hosted on GitHub Pages from the repo root. Use relative paths only.
+- Zero additional expenditure without explicit owner approval. No paid assets, subscriptions, servers, Cloudflare TURN or credential helper. Keep credentials out of the game. Use original work or appropriately licensed assets free for commercial use. Record source, creator, licence and attribution obligations for each external asset.
 - Repo: https://github.com/neokami98/wreck-rush
 - Live link: https://neokami98.github.io/wreck-rush/
 
@@ -39,6 +40,7 @@ Current implementation: 3D low-poly, neon at dusk. Simple fake glow, no real-tim
 - Use volumetric atmosphere, local fog/light beams and cinematic lighting where they enhance the environment without obscuring racing lines, pickups or hazards. Motion blur must be configurable and restrained, especially in motion-heavy views; keep the road, rivals, warnings and controls legible. Never use blur, bloom, fog or reflections to hide unclear gameplay. Validate both racing and arena modes under sustained combat load on representative devices.
 
 ## Performance
+- Settings → Performance enables local diagnostics for this page only. Default off. Keep the live readout small and provide screenshot-ready Frame Stats after each race. Exclude startup, menus, pause, background and post-finish frames. Bound samples, label missing counters, keep data local and report CPU submission separately from GPU timing. See `js/performance.js` and the [foundation report](docs/reports/v0.6.4-codex.md).
 - Target 60 fps on a mid-range phone. Never trade response or 60 fps for looks.
 - Cap device pixel ratio (High: 2, Low: 1).
 - Fixed 60 Hz physics step with interpolated rendering, so 90/120 Hz screens drive the same.
@@ -132,7 +134,8 @@ Follow [docs/powerups.md](docs/powerups.md) for the approved rules, values, comb
 
 ## Networking
 - Star layout: friends connect to the host; the host relays. PeerJS 1.5.5 (exact version, CDN script tag setting `window.Peer`) is only used for signalling and the reliable lobby/event channel.
-- Both Peer constructors use `CONFIG.multiplayer.ice`, the pinned PeerJS defaults. Keep Google STUN, both PeerJS TURN hosts and unified-plan.
+- Both Peer constructors use the same direct-only `CONFIG.multiplayer.ice`, Google STUN and unified-plan. Preserve free signalling. No relay is configured. Restrictive NATs or firewalls can prevent direct connections. Distinguish signalling, room rejection, ICE and missing welcome. Never surface raw peer errors, candidates, private addresses or join tokens.
+- In countdown and racing, a hidden or portrait host initiates a reliable pause. Resume on the shared host clock only with matching race, phase, acknowledgements and simulation times within two fixed ticks. Keep the race ID, remove held time from clocks and discard stale movement. Void unsafe matches without results. A background or portrait active guest leaves that race and can rejoin for the next one. Lobby and results keep their reserved slots. Check brief, prolonged and silent interruptions on both platforms. Ordinary online RACE MENU still allows racing.
 - Each phone owns its movement and health. The host decides the lobby, picks, countdown time, shared hit IDs, pickups, positions, finishers and results.
 - Reliable combat events are scoped to race.startAt. The host orders pickup grants by spawn generation. Owners fire immediately and simulate projectiles from the launch event. The target checks contact and protection. The host consumes each shot on its first claim, then the owner applies damage and shares health. The hit car's phone applies the jolt, hit effect and speed loss immediately; health waits for host confirmation and is applied once. Keep projectile positions off the network.
 - Car states 20-30 times a second (`stateHz` 25): a second WebRTC data channel created on PeerJS's underlying `peerConnection` with `negotiated: true`, `ordered: false`, `maxRetransmits: 0` (label `wr-fast`, id 7). Check the channel properties on creation. The host immediately forwards accepted states with their original host-clock timestamps. Drop stale sequences, older timestamps and packets from another race. Progress rides in the same packets.
@@ -171,10 +174,13 @@ A functional prototype, passing automated tests or polished screenshots are not 
 2. Before Round 3: independently investigate v0.6.1 performance (including the reported rare 183 ms frame interval), establish a representative baseline and resolve or account for material issues before expanding the grid.
 3. Round 3, v0.6.2: Codex competitive AI racing, adjustable/scalable total racer architecture and six-racer starting target, as specified above. Evaluate larger totals only with validated gameplay and performance evidence. Recheck shared combat, solo, multiplayer and all prior regressions. The performance gate and this implementation may be coordinated in a cohesive approved batch, but must retain distinct acceptance checkpoints.
 4. v0.6.3 combat and racing refinement covers all eight items, vehicle and camera response, original sound, recovery and performance per [combat plan](docs/powerups.md). Check impact satisfaction and competitive recovery on phones before balancing the harder track.
-5. Round 4, v0.7.0: Codex harder original racing track, full competitive gameplay review, four-human multiplayer testing, balancing and defect fixes. Tune actual race density, hit impact, speed, catch-up and tactics using evidence.
-6. V1 arena phase: implement and validate the approved arena battle mode before the final premium graphics pass. Detailed arena decisions, exact milestone/version and implementation scope must still be approved; do not begin during the AI/racing round.
-7. Round 5, premium graphics (previously planned v0.8.0): premium visual/audio presentation and graphics optimization for both racing and arena, including all approved goals in Style. Keep the existing milestone version numbers provisional where arena sequencing requires a decision; do not bump VERSION for documentation alone.
-8. V1 release: comprehensive real-device, cross-network, full-race/arena, AI, combat, visuals, responsiveness, performance and regression testing plus gameplay acceptance above. No V1 completion claim while required checks are unrun or known material defects remain.
+5. v0.6.4 — Performance and multiplayer reliability foundation. Validate direct connections, interruption handling, frame tails, monitor and repeatable QA.
+6. v0.6.5 — Premium combat and HUD refinement, informed by real playtesting.
+7. v0.7.0-A — Track architecture upgrade.
+8. v0.7.0-B — Advanced original racing circuit. Recheck handling, AI, combat, four-human racing and performance.
+9. Arena battle mode is mandatory. Approve its detailed design and validate separately before graphics transformation.
+10. Full premium graphics transformation across racing and arena. All ten objectives in Style remain required, with evidence-based quality settings.
+11. Final optimization and V1 production acceptance. Require sustained tests on physical Android and iPhone browsers, including mid-range devices, real networks, four humans, racing and arena, thermal behaviour, input and network latency, frame tails, gameplay acceptance and all regressions. Verify graceful fallback for unavailable haptics, fullscreen and wake lock. A desktop technical pass only authorizes mobile playtesting.
 
 ## After V1 (do not build yet)
 - Additional racing and arena maps or further expansion beyond the approved V1 scope, unless the user expressly brings them into V1.

@@ -70,13 +70,17 @@ Only `?testmode=1` enables the hidden practice range. Include a few slow targets
 Before Round 3 independently profile the v0.6.1 baseline and investigate long frame intervals. Owner has playtested v0.6.1, but speed and meaningful combat balance remain unverified with passive targets.
 
 3. **Codex, v0.6.2** — Competitive computer drivers and scalable race grid using shared car and power-up logic. Review combat for bots. Initial six total racers with AI enabled. Online still needs two or more humans. Only the host owns AI cars and fires from their inventory. Use the shared race address count for attack IDs, mask and pair storage. See [Round 3 report](reports/v0.6.2-codex.md). No unvalidated larger player-facing limits. Targeted combat-feel work may be combined in this batch where specifically scoped; otherwise complete the combat-feel refinement after competitive AI and before the harder-track balance phase.
-4. **Codex, v0.7.0** — New harder original racing track, full review of all eight power-ups with four human players and competitive AI, balancing and defect fixes. Recheck lap times, shortcut balance, speed, combat impacts and catch-up on the new track.
-5. **Arena (required in V1)** — Finalize its separate design and version first; implement and validate before the final premium graphics pass. Keep lap racing and arena scoring separate while sharing vehicles and combat where appropriate.
-6. **Original Round 5 premium graphics (previously planned v0.8.0)** — Final visual/audio polish for racing and arena; preserve performance and lowest practical latency. The arena milestone/version must be confirmed before renumbering the established rounds.
+4. **v0.6.3** — Combat and racing response baseline.
+5. **v0.6.4** — [Performance and multiplayer reliability foundation](reports/v0.6.4-codex.md). Keep the existing combat rules. Use direct WebRTC, check host absence, freeze attack clocks during synchronized holds and void unsafe matches. Retain generation and race checks across pauses and rematches. No relay, backend or additional expenditure.
+6. **v0.6.5** — Premium combat and HUD refinement.
+7. **v0.7.0-A then v0.7.0-B** — Upgrade track architecture before the advanced circuit. Review the eight items, speed, shortcuts, tactics, catch-up and four-human racing on the new course.
+8. **Arena, full premium graphics, final optimization and production acceptance** — All remain mandatory in V1. Validate racing and arena under sustained combat on Android and iPhone. See [the roadmap](../AGENTS.md#v1-roadmap-and-release-gates).
 
 ## Testing
 
 Run every applicable check for the current round.
+
+Follow the [browser and Node reproduction guide](../tests/README.md). Check direct WebRTC failures, interrupted and resumed races, active-only frame sampling, monitor overhead and first-use resources alongside the regressions below.
 
 - Run `node tests/net-sim.mjs`, `node tests/join-retry.mjs`, `node tests/combat.mjs` and `node tests/ai.mjs`. Cover each built power-up and counter, damage, speed loss, protection, contested pickup, full slots, wreck and respawn, mid-attack departure and rematch.
 - With 50, 150 and 300 ms delays and packet loss, compare final health on both peers. Measure remote-car position error while a car is slowed and while Nitro is active.
