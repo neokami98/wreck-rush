@@ -1364,8 +1364,6 @@ function buildCar(tex) {
   addBox(body, headMat, 0.36, 0.07, 0.07, -0.56, 0.585, 1.955);
   const tail = addBox(body, tailMat, 1.5, 0.075, 0.055, 0, 0.69, -1.985);
 
-  batchBody(body);
-
   // Exhausts, glow discs and boost flames.
   const exhaustGlows = [];
   const flames = [];
@@ -1378,6 +1376,11 @@ function buildCar(tex) {
     const pipe = new THREE.Mesh(pipeGeo, darkMat);
     pipe.position.set(x, 0.42, -1.95);
     body.add(pipe);
+  }
+  // Include both rigid pipes with the other opaque parts. The discs and
+  // flames below still animate independently.
+  batchBody(body);
+  for (const x of [0.42, -0.42]) {
     const disc = new THREE.Mesh(discGeo, glowMat);
     disc.position.set(x, 0.42, -2.086);
     disc.rotation.y = Math.PI;
@@ -1390,23 +1393,17 @@ function buildCar(tex) {
     flames.push(flame);
   }
 
-  // Wheels (pivots stay level; front pivots steer, inner groups spin).
-  const wheels = [];
+  // Four wheels share two draws and one transform buffer per car.
   const tireGeo = new THREE.CylinderGeometry(0.37, 0.37, 0.34, 12);
   tireGeo.rotateZ(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(0.215, 0.215, 0.36, 6);
   rimGeo.rotateZ(Math.PI / 2);
-  const wheelDefs = [[0.84, 1.22, true], [-0.84, 1.22, true], [0.84, -1.2, false], [-0.84, -1.2, false]];
-  for (const [x, z, front] of wheelDefs) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, 0.37, z);
-    const spin = new THREE.Group();
-    spin.add(new THREE.Mesh(tireGeo, tireMat));
-    spin.add(new THREE.Mesh(rimGeo, rimMat));
-    pivot.add(spin);
-    root.add(pivot);
-    wheels.push({ pivot, spin, front });
-  }
+  const tires = new THREE.InstancedMesh(tireGeo, tireMat, 4);
+  const rims = new THREE.InstancedMesh(rimGeo, rimMat, 4);
+  rims.instanceMatrix = tires.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // A stable conservative bound covers every steering angle.
+  tires.boundingSphere = rims.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .37, 0), 2);
+  root.add(tires, rims);
 
   // Ground shadow and underglow.
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.6), new THREE.MeshBasicMaterial({
@@ -1510,15 +1507,30 @@ function buildCar(tex) {
   const suspension = new THREE.Group();
   root.add(suspension);
   suspension.add(body);
-  const exterior = [body, shadow, underglow];
-  for (const w of wheels) exterior.push(w.pivot);
+  const exterior = [body, shadow, underglow, tires, rims];
 
   return {
-    root, body, wheels, bodyMat, accentMat, darkMat, glassMat, rimMat, glowMat, headMat, tailMat,
+    root, body, tires, bodyMat, accentMat, darkMat, glassMat, rimMat, glowMat, headMat, tailMat,
     tail, flameMat, flames, exhaustGlows, underglowMat, spinAngle: 0, boostVisible: false,
     flameBase: 0x14f1ff, flameNitro: false,
     cockpit, wheelSpin, exterior, suspension, driverWheel: 0,
   };
+}
+
+const wheelMatrix = new THREE.Matrix4();
+const wheelRotation = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function updateWheels(car, pose, dt) {
+  car.spinAngle = (car.spinAngle + (pose.speed * dt) / .37) % (TAU * 500);
+  // Same transform as the old steering pivot (Y) and child spin (X).
+  for (let axle = 0; axle < 2; axle++) {
+    wheelRotation.set(car.spinAngle, axle ? 0 : -pose.steer * .42, 0);
+    wheelMatrix.makeRotationFromEuler(wheelRotation);
+    const z = axle ? -1.2 : 1.22;
+    car.tires.setMatrixAt(2 * axle, wheelMatrix.setPosition(.84, .37, z));
+    car.tires.setMatrixAt(2 * axle + 1, wheelMatrix.setPosition(-.84, .37, z));
+  }
+  car.tires.instanceMatrix.needsUpdate = true;
 }
 
 class ParticlePool {
@@ -1893,6 +1905,10 @@ export class Renderer {
     if (rig) return rig;
     const car = buildCar(this.tex);
     const tag = makeNameSprite();
+    if (!this.tagPrepared) {
+      this.gl.compile(tag, this.camera, this.scene);
+      this.tagPrepared = true;
+    }
     car.root.add(tag);
     car.root.visible = false;
     this.scene.add(car.root);
@@ -1916,6 +1932,7 @@ export class Renderer {
         rig.name = p.name;
         rig.colour = p.colour;
         drawNameSprite(rig.tag, p.name, c.glow);
+        this.gl.initTexture(rig.tag.material.map);
         this._paintCar(rig.car, p.colour);
         rig.glow.setHex(c.glow);
       }
@@ -1978,12 +1995,7 @@ export class Renderer {
     );
     car.body.rotation.x += (0 - car.body.rotation.x) * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1);
     car.body.position.y = dt > 0 ? 0.01 * Math.sin((this.time || 0) * 26 + rig.num * 1.7) * clamp(sr - 0.25, 0, 1) : 0;
-    car.spinAngle = (car.spinAngle + (st.speed * dt) / 0.37) % (TAU * 500);
-    for (let i = 0; i < car.wheels.length; i++) {
-      const w = car.wheels[i];
-      w.spin.rotation.x = car.spinAngle;
-      if (w.front) w.pivot.rotation.y = -st.steer * 0.42;
-    }
+    updateWheels(car, st, dt);
     car.wheelSpin.rotation.z = -st.steer * 2.1;
     const braking = !!st.braking || st.speed < -0.1;
     car.tailMat.color.setHex(braking ? 0xff9ec0 : 0xe01f4c);
@@ -2211,12 +2223,7 @@ export class Renderer {
     car.body.rotation.x += (pitchTarget - car.body.rotation.x) * k;
     car.body.position.y = dt > 0 ? 0.01 * Math.sin(this.time * 26) * clamp(sr - 0.25, 0, 1) : 0;
 
-    car.spinAngle = (car.spinAngle + (pose.speed * dt) / 0.37) % (TAU * 500);
-    for (let i = 0; i < car.wheels.length; i++) {
-      const w = car.wheels[i];
-      w.spin.rotation.x = car.spinAngle;
-      if (w.front) w.pivot.rotation.y = -pose.steer * 0.42;
-    }
+    updateWheels(car, pose, dt);
     // Steering wheel turns with the steering input (clockwise to the right).
     car.wheelSpin.rotation.z = -pose.steer * 2.1;
 

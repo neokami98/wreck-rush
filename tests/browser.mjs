@@ -680,6 +680,52 @@ async function onlineQA() {
   console.log('guest departure, no result');
 }
 
+function checkWheels() {
+  const {renderer:r}=__wrDebug;
+  const cars=[r.car,...r.remoteRigs.filter(rig=>rig?.active).map(rig=>rig.car)];
+  for (const car of cars) {
+    const matrix=car.tires.instanceMatrix;
+    if (car.exterior.at(-1).instanceMatrix!==matrix) throw Error('rim transform');
+    for (let i=0;i<4;i++) {
+      // Reference the original nested steering pivot and rolling child.
+      const pivot=car.root.clone(false), spin=car.root.clone(false);
+      pivot.position.set(i%2 ? -.84 : .84,.37,i<2 ? 1.22 : -1.2);
+      pivot.rotation.set(0,i<2 ? car.wheelSpin.rotation.z*.42/2.1 : 0,0);
+      spin.position.set(0,0,0);
+      spin.rotation.set(car.spinAngle,0,0);
+      pivot.updateMatrix(); spin.updateMatrix();
+      const ref=pivot.matrix.multiply(spin.matrix).elements;
+      if (ref.some((v,j)=>Math.abs(v-matrix.array[i*16+j])>1e-6)) throw Error('wheel '+i);
+    }
+  }
+  return cars.length;
+}
+
+function crowdedMap() {
+  const {hud,track}=__wrDebug, old=hud.combat, g=hud._mapG;
+  const arc=g.arc;
+  let dots=0;
+  try {
+    // Cars on either side of the line have almost identical screen positions.
+    const L=track.length;
+    const players=[L,L+1,L-1,L+2,L-2,L+3].map((progress,num)=>({
+      num,progress,present:true,pose:track.sampleAt(track.wrapS(progress),{})
+    }));
+    hud.combat={players,local:players[0]};
+    g.arc=function(...args){ dots++; return arc.apply(this,args); };
+    const {x,z,yaw}=players[0].pose;
+    hud._drawMinimap(x,z,yaw);
+    const px=x*hud._mapScale+hud._mapOx, py=z*hud._mapScale+hud._mapOy;
+    const markers=hud._markers.slice(0,5);
+    const spaced=markers.every((m,i)=>Math.hypot(m.x-px,m.y-py)>=25 &&
+      markers.slice(0,i).every(n=>Math.hypot(m.x-n.x,m.y-n.y)>=18));
+    return [dots,spaced];
+  } finally {
+    hud.combat=old;
+    g.arc=arc;
+  }
+}
+
 async function controlsQA() {
   const p = await client('testmode=1');
   const read = fn => p.evaluate(fn);
@@ -694,7 +740,9 @@ async function controlsQA() {
   await p.click('#start-btn');
   await p.waitForFunction(() => __wrDebug.monitor.stats.n > 5);
   assert.equal(await read(() => __wrDebug.combat.players.filter(p=>p.present).length),4);
-  assert.equal(await read(() => __wrDebug.audio.ctx.state),'running');
+  // AudioContext.resume() completes asynchronously on the audio thread.
+  await p.waitForFunction(()=>__wrDebug.audio.ctx.state==='running',null,{timeout:3000});
+  assert.deepEqual(await read(crowdedMap),[2,true]);
   for (const [width,height] of [[667,375],[844,390],[1366,768]]) {
     await p.setViewportSize({width,height});
     for (const effects of [true,false]) {
@@ -738,6 +786,7 @@ async function controlsQA() {
     await touches('touchStart',[await point('[data-side=left]'),await point('#brake-button')]);
     await p.waitForFunction(()=>__wrDebug.input.state.steer<0 && __wrDebug.input.state.brake && __wrDebug.car.drifting);
     await p.waitForTimeout(650);
+    assert.equal(await read(checkWheels),4);
     await touches('touchEnd',[]);
     await p.waitForFunction(()=>__wrDebug.car.boostTime>0);
     console.log(width,'bounds, cameras, comfort, simultaneous drift and boost');
