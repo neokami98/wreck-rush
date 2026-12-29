@@ -2035,8 +2035,33 @@ body.cam-driver:has(#combat-controls:not(.hidden)) .speed-bar {
 }
 .short #toast, .short.cam-driver #toast { top: calc(48px + var(--sat)); font-size: 13px; }
 .short #selected-item { font-size: 10px; bottom: calc(var(--drift) + 9px); }
-.short #hint-overlay { top: calc(24% + var(--sat)); max-width: 52%; }
-.short .hint-card { padding: 3px 6px; }
+.compact-hint { display: none; }
+/* Short, windowed phones have no spare row above the split rear pad.
+   Fit a single tappable tip between the timing plate and action row. */
+body.short #hint-overlay {
+  top: calc(5px + var(--sat));
+  left: calc(var(--sal) + 188px);
+  right: calc(var(--edge) + 260px);
+  transform: none;
+}
+@media (max-height: 460px), (max-width: 980px) {
+  body:not(.short) #hint-overlay { top: calc(10px + var(--sat)); }
+  .hint-card { width: fit-content; margin: auto; padding: 0; }
+  .hint-text, .hint-btn > span:first-child { display: none; }
+  .hint-btn {
+    display: flex;
+    padding: 4px 6px;
+    text-align: left;
+    font: 700 10px/1.3 system-ui;
+    letter-spacing: normal;
+  }
+  .compact-hint { display: block; }
+  .hint-btn::after { content: "×"; margin-left: 4px; font-size: 14px; }
+  #hud:has(#countdown:not(.hidden), #combat-feedback:not(:empty)) ~ #hint-overlay {
+    visibility: hidden;
+  }
+  body:has(#hint-overlay:not(.hidden)) #hud #toast { top: calc(61px + var(--sat)); }
+}
 
 /* Leave the wheel clear even with a cutout and separate triggers. Place
    rear beside the slots on smaller displays in every camera for muscle memory. */

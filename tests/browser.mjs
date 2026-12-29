@@ -187,6 +187,14 @@ function traceRace() {
 }
 
 function traceFrames() {
+  // Results reset Combat. Retain each racer's ordered health changes so a
+  // late movement packet cannot masquerade as a disagreement on damage.
+  const c=__wrDebug.combat, health=c._health.bind(c);
+  const history=window.hpHistory=c.players.map(()=>[]);
+  c._health=(player,hp)=>{
+    history[player.num].push(hp);
+    health(player,hp);
+  };
   if (!PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) return;
   const log=window.longFrames={count:0,worst:[]};
   new PerformanceObserver(list=>{
@@ -228,14 +236,28 @@ async function profile() {
       const s = __wrDebug.monitor.stats;
       return [s.n, s.ms, s.peak, s.long, s.severe, ...s.percentiles()];
     }));
-    console.log('HP', await each(p => p.evaluate(() => __wrDebug.combat.players.filter(p=>p.present).map(p=>p.pose?.health))));
+    const poses=()=>each(p=>p.evaluate(()=>__wrDebug.combat.players.filter(p=>p.present).map(p=>p.pose?.health)));
+    const hp=await poses();
+    console.log('HP',hp);
+    if (mixed && hp[0].some((v,i)=>v!==hp[1][i])) {
+      console.log('reliable HP',await each(p=>p.evaluate(()=>__wrDebug.combat.players.filter(p=>p.present).map(p=>p.health))));
+      await h.waitForTimeout(250);
+      const later=await poses();
+      console.log('HP after 250 ms',later);
+      assert.deepEqual(...later);
+    }
   }
   if (process.env.FINISH) {
     await each(p => p.waitForFunction(() => __wrDebug.session?.phase !== 'race', null, { timeout: 240000 }));
     for (const p of pages) assert.equal(await p.evaluate(()=>__wrDebug.session?.phase),'results',
       await p.innerText('#menu-msg'));
     const results = await each(p => p.evaluate(() => __wrDebug.session.race.results));
-    if (mixed) assert.deepEqual(...results);
+    if (mixed) {
+      assert.deepEqual(...results);
+      const history=await each(p=>p.evaluate(()=>hpHistory));
+      assert.deepEqual(...history);
+      console.log('matching health changes',history[0].map(values=>values.length));
+    }
     assert.equal(results[0].length, 6);
     const trace=await h.evaluate(()=>finishTrace);
     console.log('long frames',JSON.stringify(await each(p=>p.evaluate(()=>window.longFrames))));
@@ -413,11 +435,13 @@ async function layoutQA() {
     await p.waitForFunction(()=>document.body.clientWidth===innerWidth && document.body.clientHeight===innerHeight);
     await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     const bad = await p.evaluate(() => {
-      const buttons = [...document.querySelectorAll('.steer-btn,#brake-button,.triggers button,#slots button,.hud-meta button,#minimap,.speedo,#selected-item,#hud-version')];
+      const buttons = [...document.querySelectorAll('.steer-btn,#brake-button,.triggers button,#slots button,.hud-meta button,#minimap,.speedo,#selected-item,#hud-version,#hint-btn')];
       const seen = [], errors = [];
       for (const el of buttons) {
         const r = el.getBoundingClientRect();
-        if (!r.width) continue;
+        if (!r.width || getComputedStyle(el).visibility==='hidden') continue;
+        if (el.id==='hint-btn' && r.left<document.querySelector('.hud-top-left').getBoundingClientRect().right)
+          errors.push('hint over timer');
         const id = el.id || el.className || 'slot';
         if (r.left<0 || r.right>innerWidth+1 || r.top<0 || r.bottom>innerHeight+1) errors.push(id+' clipped');
         for (const [other,c] of seen) if (r.x<c.right && r.y<c.bottom && r.right>c.left && r.bottom>c.top)
@@ -507,6 +531,13 @@ async function layoutQA() {
             ';--sal:0px;--sar:0px;--sat:0px;--sab:0px';
         },safe);
         for (let i=0;i<4;i++) {
+          if (i===3 && safe && split && large && width<=844) {
+            await p.evaluate(()=>__wrDebug.hud.showHint());
+            await p.waitForSelector('#hint-btn');
+            await check();
+            await shot(p,'hint-'+height);
+            await p.click('#hint-btn');
+          }
           await check();
           if (i===3 && safe && split && large) await shot(p,'driver-safe-'+height);
           if (!i && safe && large) await shot(p,'layout-'+height+'-'+split);
@@ -647,6 +678,17 @@ async function onlineQA() {
   await g.waitForFunction(()=>receipts.includes('block'));
   for (const p of [h,g]) assert.equal(await p.evaluate(()=>__wrDebug.car.health),65);
   console.log('fullscreen retained race, receipts once and Shield blocked');
+  await each(p=>p.evaluate(()=>{
+    const c=__wrDebug.combat;
+    c.players[0].slots[0]='repair';
+    c.revision++;
+  }));
+  await h.keyboard.press('e');
+  await each(p=>p.waitForFunction(()=>{
+    const racer=__wrDebug.combat.players[0];
+    return racer.health===100 && racer.pose.health===100;
+  }));
+  console.log('repair reached both reliable and movement state');
   await g.keyboard.press('Escape');
   const clock = await g.evaluate(() => __wrDebug.race.raceTime);
   await g.click('#pause-settings-btn');
@@ -685,6 +727,8 @@ function checkWheels() {
   const cars=[r.car,...r.remoteRigs.filter(rig=>rig?.active).map(rig=>rig.car)];
   for (const car of cars) {
     const matrix=car.tires.instanceMatrix;
+    if (car.tires.geometry!==r.car.tires.geometry || (car!==r.car && matrix===r.car.tires.instanceMatrix))
+      throw Error('shared wheel geometry or independent transform buffer');
     if (car.exterior.at(-1).instanceMatrix!==matrix) throw Error('rim transform');
     for (let i=0;i<4;i++) {
       // Reference the original nested steering pivot and rolling child.

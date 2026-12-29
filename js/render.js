@@ -1290,6 +1290,11 @@ function batchBody(body) {
   }
 }
 
+// The treads and rims are identical across racers. Share immutable vertex
+// data so a new rival coming into view does not upload another pair.
+const tireGeo = new THREE.CylinderGeometry(.37, .37, .34, 12).rotateZ(Math.PI / 2);
+const rimGeo = new THREE.CylinderGeometry(.215, .215, .36, 6).rotateZ(Math.PI / 2);
+
 function buildCar(tex) {
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -1394,10 +1399,6 @@ function buildCar(tex) {
   }
 
   // Four wheels share two draws and one transform buffer per car.
-  const tireGeo = new THREE.CylinderGeometry(0.37, 0.37, 0.34, 12);
-  tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.215, 0.215, 0.36, 6);
-  rimGeo.rotateZ(Math.PI / 2);
   const tires = new THREE.InstancedMesh(tireGeo, tireMat, 4);
   const rims = new THREE.InstancedMesh(rimGeo, rimMat, 4);
   rims.instanceMatrix = tires.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
