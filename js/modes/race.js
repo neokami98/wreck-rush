@@ -52,6 +52,13 @@ export class RaceMode {
       return;
     }
 
+    this.checkCrossing(prevS, curS);
+  }
+
+  // A later contact correction in the same tick can also cross a line.
+  // Keep the existing tick time and any events already produced.
+  checkCrossing(prevS, curS) {
+    if (this.finished) return;
     const track = this.track;
 
     // Ordered checkpoints: the car has to cross each one going forward.

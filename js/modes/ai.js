@@ -272,7 +272,19 @@ export class Fleet {
       for (const rival of humans) if (!game.players[rival.num].finished) others.push(rival);
       for (const rival of this.list) if (rival !== b && !rival.race.finished) others.push(rival.car);
       b.contacts.raceTime = b.race.raceTime;
+      const before = b.car.s;
       for (const ev of b.contacts.resolve(b.car, s.track, others)) s.sendBump(ev.num, ev, b.num);
+      // Positional separation happens after the bot's normal race step.
+      // Account for that segment before the next step forgets its origin.
+      if (b.car.s !== before) {
+        const r = b.race;
+        r.checkCrossing(before, b.car.s);
+        game.observe(b.num, b.car, r.lapTimes.length, r.started);
+        if (r.finished) {
+          game.players[b.num].finished = true;
+          s._recordFinish(b.num, r.totalTime, r.lapTimes);
+        }
+      }
     }
   }
 }

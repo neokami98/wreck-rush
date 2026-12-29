@@ -59,6 +59,37 @@ for (let n = 1; n <= 4; n++) {
 assert.deepEqual(grid(2, null).race.nums, [0, 1]);
 console.log('Human slots, grid, racer IDs, colours, masks, standings and rematch passed.');
 
+// Separation can carry a bot over the next timing line after driving has
+// already been sampled. Exercise the real resolver without an attack or kick.
+for (const stage of ['checkpoint','finish','reverse','unordered']) {
+  const s=grid(1), game=new Combat(track), player=new Car();
+  const fleet=s.bots=new Fleet(s,537);
+  fleet.list.length=1;
+  const {car,race,num}=fleet.list[0];
+  const finish=stage==='finish', sign=stage==='reverse' ? -1 : 1;
+  const target=finish ? 0 : 7*track.length/track.checkpointCount;
+  const point=track.sampleAt(target-sign*.08,{});
+  Object.assign(car,{x:point.x,z:point.z,yaw:point.yaw});
+  car._settle(track);
+  Object.assign(player,{num:0,x:point.x-sign*point.tx*3,z:point.z-sign*point.tz*3,yaw:point.yaw});
+  player._settle(track);
+  game.reset(player,s);
+  race.started=true;
+  race.raceTime=150;
+  race.nextCp=finish ? track.checkpointCount : stage==='unordered' ? 6 : 7;
+  if (finish) { race.lap=3; race.lapTimes.push(50,50); race.lapStart=100; }
+  const before=car.s;
+  fleet.step(dt,game,[player]);
+  assert.ok(sign*track.deltaS(target,car.s)>0 && sign*track.deltaS(before,target)>0);
+  assert.equal(race.raceTime,150+dt);
+  assert.equal(race.nextCp,finish ? 1 : stage==='checkpoint' ? 8 : stage==='reverse' ? 7 : 6);
+  assert.equal(race.finished,finish);
+  assert.equal(game.players[num].finished,finish);
+  fleet.step(dt,game,[]);
+  assert.equal(s.race.finishers.length,finish ? 1 : 0);
+}
+console.log('Contact checkpoint, finish, reverse and order passed.');
+
 function simulate(level, seed, combat = true) {
   const s = grid(1, level), game = new Combat(track);
   const fleet = s.bots = new Fleet(s, seed);
