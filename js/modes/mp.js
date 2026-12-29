@@ -221,8 +221,9 @@ export class MpSession {
     } else if (this.hold?.resumeAt) this._voidRace();
     else if (!this.hold) {
       const now = this.now();
-      this.hold = { since: now, ticks: this.ticks(), pending: new Set(this._guests().map(p => p.num)) };
-      for (const p of this._guests()) p.link.send({ t: 'hold', race: this.race.startAt, since: now });
+      const guests = this._guests(), race = this.race.startAt;
+      this.hold = { since: now, ticks: this.ticks(), pending: new Set(guests.map(p => p.num)) };
+      for (const p of guests) p.link.send({ t: 'hold', race, since: now });
     }
   }
 
@@ -269,8 +270,19 @@ export class MpSession {
         t: 'resume', race: this.race.startAt, since: h.since, at: h.resumeAt,
       });
     }
-    if (!h.resumeAt || hostTime < h.resumeAt) return;
-    if (h.pending?.size || hostTime - h.resumeAt > this.cfg.maxHoldSkew * CONFIG.physics.step * 1000 ||
+    if (!h.resumeAt) return;
+    // A proposed time alone never releases a guest. Require every owner to
+    // acknowledge it while there is still time to deliver the decision.
+    if (this.role === 'host' && !h.committed) {
+      if (now > h.resumeAt - this.cfg.countdownLeadMs) return this._voidRace();
+      if (h.pending.size) return;
+      h.committed = true;
+      for (const p of this._guests()) p.link.send({
+        t: 'release', race: this.race.startAt, since: h.since, at: h.resumeAt,
+      });
+    }
+    if (hostTime < h.resumeAt) return;
+    if (!h.committed || hostTime - h.resumeAt > this.cfg.maxHoldSkew * CONFIG.physics.step * 1000 ||
         (this.role === 'guest' && now - this._hostSeen > this.cfg.stallMs)) return this._voidRace();
     const elapsed = h.resumeAt - h.since;
     const race = this.race;
@@ -507,7 +519,7 @@ export class MpSession {
       p.lastSeen = now;
       return;
     }
-    if (!this.race || (this.phase !== 'race' && this.phase !== 'countdown')
+    if (this.hold || !this.race || (this.phase !== 'race' && this.phase !== 'countdown')
         || !validState(msg, this.race) || !this.race.nums.includes(num)) return;
     msg[0] = num;
     const snap = decodeState(msg);
@@ -631,7 +643,7 @@ export class MpSession {
 
   // Called by the local game loop at stateHz with local car state fields.
   sendLocalState(st, localTime = this.now(), num = this.selfNum) {
-    if (this.closed || (this.phase !== 'race' && this.phase !== 'countdown')) return;
+    if (this.closed || this.hold || (this.phase !== 'race' && this.phase !== 'countdown')) return;
     const bot = this.race.drivers?.get(num);
     const snap = bot ? st : Object.assign(this._outState, st);
     snap.flags = packFlags(st);
@@ -1268,12 +1280,16 @@ export class MpSession {
         break;
       }
       case 'resume': {
-        if (this.hold && this.race.startAt === msg.race && this.hold.since === msg.since) {
+        if (this.hold && !this.hold.resumeAt && this.race.startAt === msg.race && this.hold.since === msg.since) {
           this.hold.resumeAt = msg.at;
           this.link.send({ t: 'resumeAck', race: msg.race, since: msg.since, at: msg.at });
         }
         break;
       }
+      case 'release':
+        if (this.hold && this.race.startAt === msg.race && this.hold.since === msg.since &&
+            this.hold.resumeAt === msg.at) this.hold.committed = true;
+        break;
       case 'standings': {
         if (!Array.isArray(msg.order)) break;
         this.standings = msg;
@@ -1347,7 +1363,7 @@ export class MpSession {
       this._observeClock(arr.ts, arr.th, now);
       return;
     }
-    if (!this.race || !validState(arr, this.race)) return;
+    if (this.hold || !this.race || !validState(arr, this.race)) return;
     if (this.phase !== 'race' && this.phase !== 'countdown') return;
     const num = arr[0];
     if (num === this.selfNum) return;

@@ -663,6 +663,7 @@ for (const start of [false, true]) {
   h.setUnavailable(false);
   h.update();
   assert.equal(h.hold.resumeAt, g.hold.resumeAt);
+  assert(h.hold.committed && g.hold.committed);
   clock.t = h.hold.resumeAt;
   h.update(); g.update();
   assert(!h.hold && !g.hold);
@@ -700,6 +701,7 @@ for (const event of ['skew', 'expiry', 'stall', 'missing ack', 'guest', 'heartbe
       g.link.send = () => true;
       h.setUnavailable(false);
       h.update();
+      assert(!g.hold.committed);
       clock.t = h.hold.resumeAt;
     } else clock.t += 10001;
     h.update();

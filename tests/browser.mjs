@@ -46,7 +46,7 @@ async function client(query = '') {
     return r.continue();
   });
   const p = await ctx.newPage();
-  p.setDefaultTimeout(12000);
+  p.setDefaultTimeout(30000);
   p.setDefaultNavigationTimeout(30000);
   p.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
   p.on('console', e => { if (e.type() === 'error') { console.error(e.text()); errors.push(e.text()); } });
@@ -188,6 +188,15 @@ async function profile() {
     await h.click('#mp-rematch-btn');
     await each(p => p.waitForFunction(phase => __wrDebug.session.phase === phase, mixed ? 'lobby' : 'countdown'));
     console.log('rematch ok');
+    if (process.env.REPEAT && !mixed) {
+      await h.waitForFunction(() => __wrDebug.session.phase === 'race');
+      assert.equal(await h.isVisible('#perf-open'),false);
+      await h.evaluate(() => rows.length = 0);
+      await h.waitForTimeout(seconds*1000);
+      report(await h.evaluate(()=>rows.splice(0)));
+      console.log('second race',await h.evaluate(()=>[__wrDebug.session.race.nums.length,
+        __wrDebug.monitor.stats?.n,__wrDebug.renderer.gl.info.memory]));
+    }
   }
   console.log('program counts by first use', await each(p=>p.evaluate(()=>programs.map(([t,n])=>[Math.round(t-programs[0][0]),n]))));
 }

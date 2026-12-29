@@ -235,7 +235,9 @@ function boot() {
       hud.feedback(kind, weapon);
       const buzz = kind === 'warning' ? cfg.vibrationMs : kind === 'impact' ? cfg.reaction[weapon]?.buzz
         : kind === 'block' ? cfg.fx.blockBuzz : kind === 'missile' ? cfg.fx.launchBuzz : 0;
-      if (buzz && !document.hidden) navigator.vibrate?.(buzz);
+      if (buzz && !document.hidden) {
+        try { navigator.vibrate?.(buzz); } catch { /* unavailable on this device */ }
+      }
     }
     if (distance > cfg.drawDistance) return;
     if (kind === 'impact' || kind === 'block') {
@@ -853,7 +855,9 @@ function boot() {
     if (!s || s.role !== 'guest' || !s.joinProgress) return;
     const p = s.joinProgress();
     if (!p) return;
-    const text = 'Connecting... ' + p.elapsed + ' s · attempt ' + p.attempt + (p.attempts ? '/' + p.attempts : '');
+    const stage = s.joinStage === 'direct' ? 'Connecting directly' : s.joinStage === 'welcome'
+      ? 'Waiting for host' : 'Contacting room service';
+    const text = stage + '… ' + p.elapsed + ' s · attempt ' + p.attempt + (p.attempts ? '/' + p.attempts : '');
     if (text === joinProgressKey) return;
     joinProgressKey = text;
     hud.setJoinStatus(text, 'info');
@@ -1017,7 +1021,7 @@ function boot() {
     if (state !== 'mp' || !mp || s !== activeSession) return;
     const away = s.awaySince == null ? -1 : Math.floor((nowMs - s.awaySince) / 1000);
     if (s.hold) {
-      hud.setRoomStatus(s.hold.resumeAt ? 'Host back — resuming together…' : 'Host away — race paused');
+      hud.setRoomStatus(s.hold.committed ? 'Host back — resuming together…' : 'Host away — race paused');
       hud.setCountdown('', false, false);
       mp.countNum = -1;
       input.clear();
@@ -1360,7 +1364,7 @@ function boot() {
     activeSession?.checkContinuity(gap);
     let online = state === 'mp';
     const offlineRace = activeSession?.solo;
-    const frozen = hidden || portrait || activeSession?.hold || ((!online || offlineRace) && paused);
+    const frozen = hidden || portrait || !!activeSession?.hold || ((!online || offlineRace) && paused);
     if (frozen) dt = 0;
     if (offlineRace) soloClock += dt * 1000;
 
