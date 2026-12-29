@@ -1957,15 +1957,18 @@ body.cam-driver .countdown {
   right: var(--edge);
 }
 .short #minimap { width: min(110px, calc((var(--usable) - var(--drift) - var(--slot) - 23px) * 1.3)); }
-.short .hud-meta { gap: 4px; }
-.short #hud-version { position: absolute; right: calc(100% - 46px); top: 48px; }
+.short .hud-meta { position: relative; gap: 4px; }
+.short #hud-version { position: absolute; right: 0; top: 46px; }
 .short .speedo { bottom: var(--bottom); }
 .short #speed-value { font-size: 29px; }
 .short .steer-btn { height: min(40dvh, calc(74px + var(--pad-grow))); }
 body { --reach: calc(var(--drift) + var(--fire) + 8px); }
 body.split-fire { --reach: calc(var(--drift) + 2 * var(--fire) + 14px); }
 body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
-  left: min(70%, calc(100% - var(--edge) - var(--reach) - clamp(54px, 9vmin, 70px)));
+  left: min(70%, calc(100% - var(--edge) - var(--reach) - 50px));
+}
+body.cam-driver:has(#combat-controls:not(.hidden)) .speed-bar {
+  max-width: 92px;
 }
 @media (max-width: 760px) {
   body.split-fire { --fire: clamp(44px, 8vw, calc(50px + var(--pad-grow))); }
@@ -2030,7 +2033,6 @@ body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
   left: min(50%, calc(100% - var(--edge) - 331px));
   padding: 4px 5px;
 }
-.short #hud-version { right: 120px; }
 .short #toast, .short.cam-driver #toast { top: calc(48px + var(--sat)); font-size: 13px; }
 .short #selected-item { font-size: 10px; bottom: calc(var(--drift) + 9px); }
 .short #hint-overlay { top: calc(24% + var(--sat)); max-width: 52%; }
@@ -2053,13 +2055,21 @@ body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
   }
 }
 @media (max-width: 760px) {
-  body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
-    min-width: 54px;
-    left: min(70%, calc(100% - var(--edge) - var(--reach) - 31px));
+  /* Reserve the centre 26% for the wheel rim. Limit enlargement only
+     when a side inset leaves too little space for both pads and speed. */
+  body.cam-driver.large-pads {
+    --pad-grow: clamp(0px, calc((37vw - var(--edge) - 209px) / 2), 10px);
   }
-  body.cam-driver .speed-bar { width: 54px; }
-  body.cam-driver #speed-value { font-size: 24px; }
-  body.cam-driver #boost-tag { font-size: 8px; padding-inline: 3px; }
+  body.cam-driver {
+    --fire: clamp(44px, calc(37vw - var(--edge) - var(--drift) - 52px), calc(58px + var(--pad-grow)));
+  }
+  body.cam-driver:has(#combat-controls:not(.hidden)) .speedo {
+    min-width: 40px;
+    left: min(70%, calc(100% - var(--edge) - var(--reach) - 24px));
+  }
+  body.cam-driver .speed-bar { width: 40px; }
+  body.cam-driver #speed-value { font-size: 22px; }
+  body.cam-driver #boost-tag { font-size: 8px; letter-spacing: .06em; padding-inline: 3px; }
 }
 #hud:has(#threat:not(.hidden)) ~ #hint-overlay { visibility: hidden; }
 #large-pads[aria-pressed=true], #split-fire[aria-pressed=true] {

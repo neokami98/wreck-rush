@@ -14,7 +14,9 @@ let nextId = 0;
 console.log(browser.version(), mode, seconds);
 
 // Intercept signalling only. PeerJS and both RTC data channels are real.
-async function client(query = '') {
+async function client(query = '', delayBoot = false) {
+  let release;
+  const blocked = delayBoot && new Promise(resolve => { release = resolve; });
   const ctx = await browser.newContext({ viewport: { width: 844, height: 390 },
     deviceScaleFactor: Number(process.env.DPR || 1), hasTouch: true });
   await ctx.routeWebSocket(/peerjs\.com/, ws => {
@@ -32,6 +34,7 @@ async function client(query = '') {
     const url = r.request().url();
     if (url.startsWith(base)) {
       const path = new URL(url).pathname.slice(1) || 'index.html';
+      if (blocked && path === 'js/main.js') await blocked;
       if (!/^(index\.html|style\.css|js\/[\w/-]+\.js)$/.test(path)) return r.fulfill({ status: 204 });
       let body = await readFile(path, 'utf8');
       if (path === 'js/main.js') body = body.replace('new Fleet(s)', 'new Fleet(s, 537)')
@@ -58,7 +61,15 @@ async function client(query = '') {
     if (!localStorage.getItem('wr_graphics_v1')) localStorage.setItem('wr_graphics_v1', quality);
     Object.defineProperty(navigator, 'share', { value: async x => { window.shared = x; } });
   }, process.env.QUALITY || 'high');
-  await p.goto(base + '?debug&' + query);
+  if (delayBoot) {
+    // Let the actual 9 s fallback fire before releasing the module request.
+    await p.goto(base + '?debug&' + query, { waitUntil: 'commit' });
+    await p.waitForSelector('#error-box:not(.hidden)');
+    assert.equal(await p.evaluate(() => !!window.__wrBooted), false);
+    release();
+    await p.waitForSelector('#error-box.hidden', { state: 'attached' });
+    console.log('delayed module recovered');
+  } else await p.goto(base + '?debug&' + query);
   await p.waitForFunction(() => window.__wrDebug);
   return p;
 }
@@ -154,6 +165,44 @@ function report(rows) {
   }
 }
 
+// Keep diagnostic samples out of the matched performance comparisons.
+function traceRace() {
+  const d=__wrDebug, s=d.session, emit=s.onFinisher;
+  const trace=window.finishTrace={events:[],samples:{}};
+  s.onFinisher = msg => {
+    trace.events.push([msg.num,msg.place,msg.totalTime,d.race.raceTime]);
+    emit.call(s,msg);
+  };
+  const timer=setInterval(()=>{
+    if (s.phase==='countdown') return;
+    if (s.phase!=='race') return clearInterval(timer);
+    const sample=(num,car,race)=>{
+      if (race.finished) return;
+      (trace.samples[num] ??= []).push([race.raceTime,race.raceStartTime,race.lap,race.nextCp,
+        car.s,car.speed,car.health].map(x=>+x.toFixed(2)));
+    };
+    sample(s.selfNum,d.car,d.race);
+    for (const b of s.bots?.list || []) sample(b.num,b.car,b.race);
+  },1000);
+}
+
+function traceFrames() {
+  if (!PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) return;
+  const log=window.longFrames={count:0,worst:[]};
+  new PerformanceObserver(list=>{
+    for (const entry of list.getEntries()) {
+      if (__wrDebug.session?.phase!=='race') continue;
+      log.count++;
+      const script=entry.scripts.reduce((a,b)=>!a || b.duration>a.duration ? b : a,null);
+      log.worst.push({ms:entry.duration, blocking:entry.blockingDuration,
+        style:entry.styleAndLayoutStart ? Math.round(entry.startTime+entry.duration-entry.styleAndLayoutStart) : null,
+        longestScript:script?.duration, fn:script?.sourceFunctionName, forced:script?.forcedStyleAndLayoutDuration});
+      log.worst.sort((a,b)=>b.ms-a.ms);
+      log.worst.length=Math.min(log.worst.length,5);
+    }
+  }).observe({type:'long-animation-frame'});
+}
+
 async function profile() {
   const mixed = mode === 'mixed', stress = mode === 'stress';
   const pages = mixed ? await pair(true) : [await client(stress ? 'testmode=1' : '')];
@@ -162,6 +211,10 @@ async function profile() {
   if (!mixed) await h.selectOption('#solo-ai', 'hard');
   if (process.env.MONITOR && !mixed) await enable(h);
   await h.click(mixed ? '#lobby-start-btn' : stress ? '#start-btn' : '#compete-btn');
+  if (process.env.FINISH) {
+    await h.evaluate(traceRace);
+    await each(p=>p.evaluate(traceFrames));
+  }
   await each(p => p.evaluate(instrument, stress));
   await each(p => p.waitForFunction(() => rows.length > 0));
   console.log('first active programs', await each(p => p.evaluate(() => programs[0][1])));
@@ -184,6 +237,16 @@ async function profile() {
     const results = await each(p => p.evaluate(() => __wrDebug.session.race.results));
     if (mixed) assert.deepEqual(...results);
     assert.equal(results[0].length, 6);
+    const trace=await h.evaluate(()=>finishTrace);
+    console.log('long frames',JSON.stringify(await each(p=>p.evaluate(()=>window.longFrames))));
+    assert.deepEqual(trace.events.map(e=>e.slice(0,3)),
+      results[0].filter(r=>r.finished).map(r=>[r.num,r.place,r.totalTime]));
+    console.log('host finish events [id, place, elapsed, host clock]', trace.events);
+    for (const r of results[0]) {
+      const samples=trace.samples[r.num];
+      if (samples) console.log('grid start',r.num,samples.at(-1)[1]);
+      if (!r.finished) console.log('DNF',r.num,JSON.stringify(samples));
+    }
     console.log('results', results[0].map(x => x.totalTime));
     await toggleScreen(h,'#screen-mode',true);
     await toggleScreen(h,'#screen-mode',false);
@@ -219,7 +282,7 @@ async function toggleScreen(p, selector, active) {
 }
 
 async function feedbackQA() {
-  const p = await client('testmode=1');
+  const p = await client('testmode=1', true);
   const read = fn => p.evaluate(fn);
   await p.click('#nickname-input');
   await p.keyboard.type('qweasd');
@@ -243,6 +306,18 @@ async function feedbackQA() {
   await idle('menu');
   await p.click('#start-btn');
   await p.waitForFunction(()=>__wrDebug.audio.ctx.state==='running');
+  for (let i=0;i<3;i++) {
+    await read(()=>__wrDebug.audio.onWreck());
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(()=>__wrDebug.audio.ctx.state==='suspended');
+    const pending = await read(()=>__wrDebug.audio.voices);
+    assert(pending > 0);
+    await p.click('#restart-btn');
+    await p.waitForFunction(()=>__wrDebug.audio.ctx.state==='running');
+    const after = await read(()=>__wrDebug.audio.voices);
+    console.log('restart voices',pending,after);
+    assert.equal(after,0);
+  }
   await read(()=>{
     const {audio,car,combat:c,renderer:r,track}=__wrDebug;
     const a = track.sampleAt(10,{});
@@ -336,8 +411,9 @@ async function layoutQA() {
   };
   const check = async () => {
     await p.waitForFunction(()=>document.body.clientWidth===innerWidth && document.body.clientHeight===innerHeight);
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     const bad = await p.evaluate(() => {
-      const buttons = [...document.querySelectorAll('.steer-btn,#brake-button,.triggers button,#slots button,.hud-meta button,#minimap,.speedo,#selected-item')];
+      const buttons = [...document.querySelectorAll('.steer-btn,#brake-button,.triggers button,#slots button,.hud-meta button,#minimap,.speedo,#selected-item,#hud-version')];
       const seen = [], errors = [];
       for (const el of buttons) {
         const r = el.getBoundingClientRect();
@@ -347,11 +423,24 @@ async function layoutQA() {
         for (const [other,c] of seen) if (r.x<c.right && r.y<c.bottom && r.right>c.left && r.bottom>c.top)
           errors.push([id,other,r.toJSON(),c.toJSON()]);
         seen.push([id,r]);
-        if (el.matches('.speedo,#minimap,#selected-item')) continue;
+        if (el.matches('.speedo,#minimap,#selected-item,#hud-version')) continue;
         if (Math.min(r.width,r.height)<43.9) errors.push(id+' too small');
         for (const f of [.25,.5,.75]) for (const g of [.25,.5,.75]) {
           const hit = document.elementFromPoint(r.x+r.width*f,r.y+r.height*g);
           if (!el.contains(hit)) errors.push([id,hit?.id,hit?.tagName]);
+        }
+      }
+      if (document.body.classList.contains('cam-driver')) {
+        const {car,camera} = __wrDebug.renderer;
+        const rim = car.wheelSpin.children[0], pos = rim.geometry.attributes.position;
+        const v = rim.position.clone(), speed = document.querySelector('.speedo').getBoundingClientRect();
+        for (let i=0;i<pos.count;i++) {
+          v.fromBufferAttribute(pos,i).applyMatrix4(rim.matrixWorld).project(camera);
+          const x=(1+v.x)*innerWidth/2, y=(1-v.y)*innerHeight/2;
+          if (x>=speed.left && x<=speed.right && y>=speed.top && y<=speed.bottom) {
+            errors.push(['wheel',x,y,speed.toJSON()]);
+            break;
+          }
         }
       }
       return errors;
@@ -361,26 +450,55 @@ async function layoutQA() {
   await toggleScreen(p,'#screen-mode',true);
   await p.evaluate(()=>document.exitFullscreen());
   await p.waitForSelector('#screen-mode[aria-pressed=false]');
+  await p.setViewportSize({width:667,height:240});
+  await p.keyboard.down('ArrowRight');
+  await p.focus('#nickname-input');
+  assert.equal(await p.evaluate(()=>__wrDebug.input.state.steer),0);
+  await p.keyboard.up('ArrowRight');
+  await p.keyboard.type('qwe asd');
+  assert.equal(await p.inputValue('#nickname-input'),'qwe asd');
   await p.click('#menu-settings-btn');
   await toggleScreen(p,'#screen-mode',true);
   await toggleScreen(p,'#screen-mode',false);
+  const panel = p.locator('.settings-panel');
+  const box = await panel.boundingBox();
+  await panel.evaluate(el=>el.scrollTop=0);
+  const finger = { x:box.x+12, y:box.y+box.height-20 };
+  await touch('touchStart',[finger]);
+  for (let i=1;i<=7;i++) await touch('touchMove',[{...finger,y:finger.y-i*18}]);
+  await touch('touchEnd',[]);
+  await p.waitForFunction(()=>document.querySelector('.settings-panel').scrollTop>0);
   await p.click('#settings-close-btn');
   await p.click('#start-btn');
   assert(!await p.evaluate(()=>!!document.fullscreenElement));
   await p.waitForTimeout(350);
-  for (const split of [false,true]) {
-    if (split) {
+  await p.evaluate(()=>{
+    const {hud,combat:c}=__wrDebug;
+    hud.showHint();
+    hud._combatHud({...c,warning:{kind:'missile'},ahead:false});
+    window.hintHidden=getComputedStyle(hud.elHint).visibility==='hidden' &&
+      hud.elThreat.innerText.includes('BEHIND');
+  });
+  assert(await p.evaluate(()=>hintHidden));
+  await p.click('#hint-btn');
+  for (const [split,large] of [[false,false],[false,true],[true,false],[true,true]]) {
+    if (split || large) {
       await p.click('#pause-btn');
       await toggleScreen(p,'#screen-mode',true);
       await toggleScreen(p,'#screen-mode',false);
       await p.click('#pause-settings-btn');
-      await p.click('#split-fire');
+      if (split && !large) await p.click('#split-fire');
       await p.click('#large-pads');
       await p.locator('#pad-opacity').fill('75');
       await p.click('#settings-close-btn');
       await p.click('#resume-btn');
       await p.waitForTimeout(350);
     }
+    await p.evaluate(()=>{
+      const c=__wrDebug.combat;
+      c.local.slots[0]='shockwave'; c.local.selected=0; c.revision++;
+    });
+    await p.waitForFunction(()=>document.querySelector('#selected-item').textContent==='SHOCKWAVE');
     for (const [width,height] of [[667,375],[667,240],[844,260],[844,390],[1366,768],[667,326]]) {
       await p.setViewportSize({width,height});
       for (const safe of [false,true]) {
@@ -390,12 +508,12 @@ async function layoutQA() {
         },safe);
         for (let i=0;i<4;i++) {
           await check();
-          if (i===3 && safe && split) await shot(p,'driver-safe-'+height);
-          if (!i && safe) await shot(p,'layout-'+height+'-'+split);
+          if (i===3 && safe && split && large) await shot(p,'driver-safe-'+height);
+          if (!i && safe && large) await shot(p,'layout-'+height+'-'+split);
           await p.click('#camera-btn');
         }
       }
-      console.log(width,height,split,'centres, edges, sizes, safe, cameras');
+      console.log(width,height,{split,large},'centres, edges, sizes, safe, cameras');
     }
     await p.setViewportSize({width:667,height:240});
     await p.evaluate(()=>{
@@ -415,9 +533,14 @@ async function layoutQA() {
     await touch('touchCancel',[]);
     await p.click('#fire-button');
     assert.deepEqual(await p.evaluate(()=>shots),[split,false]);
+    await p.keyboard.down('ArrowLeft');
+    await touch('touchStart',[fire]);
     await toggleScreen(p,'#fullscreen-btn',true);
+    await touch('touchEnd',[]);
     await check();
     await toggleScreen(p,'#fullscreen-btn',false);
+    assert.equal(await p.evaluate(()=>__wrDebug.input.state.steer),-1);
+    await p.keyboard.up('ArrowLeft');
     assert(await p.evaluate(()=>!__wrDebug.paused && !__wrDebug.input.state.steer &&
       !__wrDebug.input.state.brake && shots.length===2));
   }
