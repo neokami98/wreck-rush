@@ -14,6 +14,7 @@ import { Input } from './input.js';
 import { Hud, formatTime } from './hud.js';
 import { Renderer } from './render.js';
 import { AudioEngine } from './audio.js';
+import { PerformanceMonitor } from './performance.js';
 
 function showError(message) {
   const box = document.getElementById('error-box');
@@ -170,6 +171,8 @@ function boot() {
     friendly.userFriendly = true;
     throw friendly;
   }
+
+  const monitor = new PerformanceMonitor(renderer);
 
   // ---- persistent bits
   const bestLapKey = CONFIG.storage.bestLapPrefix + MAP.id + '_v' + MAP.trackVersion;
@@ -363,7 +366,7 @@ function boot() {
   }
 
   function checkAvailability() {
-    // Reset sampling across focus changes.
+    monitor.breakSample();
     const away = document.hidden || document.body.classList.contains('portrait-lock');
     if (away) input.clear();
     activeSession?.setUnavailable(away);
@@ -444,6 +447,7 @@ function boot() {
 
   // ---- state changes
   function resetRace() {
+    monitor.reset();
     if (combat.test) renderer.setMpSession(null);
     setCombat(false);
     car.reset(track);
@@ -481,6 +485,7 @@ function boot() {
 
   function pauseRace() {
     if (state !== 'race' || paused || race.finished) return;
+    monitor.breakSample();
     paused = true;
     accumulator = 0;
     input.clear();
@@ -815,6 +820,7 @@ function boot() {
       hud.hidePause();
       syncCameraBody();
       hud.showMpResults(info.results, mp.selfNum, s.role === 'host', s.solo);
+      monitor.finish();
     };
   }
 
@@ -917,6 +923,7 @@ function boot() {
 
   function beginOnlineRace(s, info) {
     if (s !== activeSession) return;
+    monitor.reset();
     const players = [];
     const src = (info && info.players) || [];
     for (let i = 0; i < src.length; i++) {
@@ -1180,6 +1187,7 @@ function boot() {
     settingsOpen = false;
     input.clear();
     if (activeSession.solo) {
+      monitor.breakSample();
       accumulator = 0;
       releaseWake();
     }
@@ -1218,6 +1226,7 @@ function boot() {
   document.getElementById('menu-btn').addEventListener('click', () => toMenu());
 
   window.addEventListener('keydown', (e) => {
+    if (monitor.summary.open) return;
     const box = document.getElementById('error-box');
     if (box && !box.classList.contains('hidden')) return;
     const tgt = e.target;
@@ -1321,8 +1330,18 @@ function boot() {
       } else if (ev.type === 'finishPanel') {
         releaseWake();
         hud.showFinish(race.totalTime, race.raceBest, race.lapTimes, race.records ? race.bestLap : null);
+        monitor.finish();
       }
     }
+  }
+
+  function drawRace(now, dt, mode, frozen) {
+    const measure = monitor.stats && !frozen && !paused && !race.finished &&
+      (state === 'race' || mp?.phase === 'race');
+    const start = measure ? performance.now() : 0;
+    renderer.frame(dt, clock, pose, mode);
+    if (measure) monitor.sample(now, start, activeSession, combat.test);
+    else if (monitor.stats) monitor.breakSample();
   }
 
   // ---- main loop (fixed 60 Hz physics, interpolated rendering)
@@ -1406,7 +1425,7 @@ function boot() {
       hudInfo.z = pose.z;
       hudInfo.yaw = pose.yaw;
       hud.update(hudInfo);
-      renderer.frame(dt, clock, pose, 'race');
+      drawRace(now, dt, 'race', frozen);
     } else if (online) {
       if (mp && mp.phase === 'race') {
         if (!frozen) {
@@ -1458,7 +1477,7 @@ function boot() {
         hud.update(hudInfo);
       }
       const rmode = mpPhase === 'lobby' || mpPhase === 'waiting' ? 'idle' : 'race';
-      renderer.frame(dt, clock, pose, rmode);
+      drawRace(now, dt, rmode, frozen);
     } else {
       accumulator = 0;
       renderer.frame(dt, clock, pose, 'idle');

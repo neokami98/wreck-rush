@@ -3,6 +3,12 @@
 export const VERSION = '0.6.3';
 
 export const CONFIG = {
+  monitor: {
+    capacity: 32768,         // 128 KiB, percentiles over latest active intervals
+    refreshMs: 1000,
+    longMs: 25,
+    severeMs: 50,
+  },
   physics: {
     step: 1 / 60,        // fixed physics tick (60 Hz)
     maxFrameDt: 0.25,    // longer frames (tab switches, stalls) are skipped

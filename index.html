@@ -40,6 +40,7 @@
       <div id="mp-note" class="mp-note hidden"></div>
       <div id="race-room-status" class="lobby-banner hidden" role="status"></div>
       <div id="net-stats"></div>
+      <div id="perf-live"></div>
     </div>
 
     <div id="countdown" class="countdown hidden" aria-live="assertive"></div>
@@ -278,10 +279,19 @@
       <div class="setting-row">
         <span class="setting-label">NET STATS</span>
         <button id="net-toggle" class="seg-btn" type="button" aria-label="Net stats" aria-pressed="false">OFF</button>
+        <span class="setting-label">PERFORMANCE</span>
+        <button id="perf-toggle" class="seg-btn" type="button" aria-label="Performance monitor" aria-pressed="false">OFF</button>
       </div>
       <button id="settings-close-btn" class="cta" type="button">CLOSE</button>
     </div>
   </div>
+
+  <button id="perf-open" class="seg-btn hidden" type="button">FRAME STATS</button>
+  <dialog id="perf-summary" aria-labelledby="perf-title">
+    <strong id="perf-title">RACE PERFORMANCE</strong>
+    <div id="perf-data"></div>
+    <form method="dialog"><button class="seg-btn" autofocus>CLOSE</button></form>
+  </dialog>
 
   <!-- First-race hint (skippable, shown once) -->
   <div id="hint-overlay" class="hidden" role="status">

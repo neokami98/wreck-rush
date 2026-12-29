@@ -1717,6 +1717,41 @@ body.portrait-lock #rotate-overlay {
 
 #net-stats:empty { display: none; }
 
+#perf-live {
+  font: 700 clamp(10px, 2.4vmin, 13px) monospace;
+  color: var(--cyan);
+}
+#perf-live:empty { display: none; }
+#perf-open {
+  position: fixed;
+  left: calc(5px + var(--sal));
+  bottom: calc(5px + var(--sab));
+  z-index: 38;
+  background: #110c26;
+  color: var(--cyan);
+  font-size: 10px;
+}
+#perf-summary {
+  margin: auto;
+  padding: 16px;
+  background: #100c25;
+  color: white;
+  border: 1px solid var(--cyan);
+  border-radius: 14px;
+  font: bold 14px system-ui, sans-serif;
+  color-scheme: dark;
+  text-align: center;
+}
+#perf-summary::backdrop { background: #08041cec; }
+#perf-data {
+  white-space: pre-line;
+  text-align: left;
+  font: clamp(11px, 3.1vmin, 15px)/1.65 monospace;
+  margin: 10px 0;
+}
+#perf-summary strong { color: var(--cyan); }
+#perf-summary button { min-width: 110px; }
+
 .mp-note {
   margin-top: 2px;
   font-size: clamp(10px, 1.9vmin, 12px);

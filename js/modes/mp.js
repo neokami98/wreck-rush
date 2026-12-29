@@ -1363,8 +1363,8 @@ export class MpSession {
   update() {
     if (this.closed) return;
     const now = this.now();
-    this.frameTime = now;
     if (this.hold) this._updateHold(now);
+    this.frameTime = this.hold ? this.hold.since - this.clockOffset : now;
     if (this.closed) return;
     if (now - this._lastRoute >= this.cfg.routeMs) {
       this._lastRoute = now;

@@ -1810,10 +1810,11 @@ export class Renderer {
   resize(width, height) {
     const cap = this.quality === 'low' ? CONFIG.render.lowPixelRatio : CONFIG.render.maxPixelRatio;
     const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    if (this.width === width && this.height === height && this.dpr === dpr) return;
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    if (dpr !== this.dpr) this.gl.setPixelRatio(dpr);
     this.dpr = dpr;
-    this.gl.setPixelRatio(dpr);
     this.gl.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
@@ -1951,7 +1952,13 @@ export class Renderer {
   }
 
   setCombat(game) {
-    if (game && !this.combatView) this.combatView = new CombatView(this, game);
+    if (game && !this.combatView) {
+      this.combatView = new CombatView(this, game);
+      // Submit variants even for invisible shields and inactive pools. Let
+      // the driver work during the countdown without awaiting compilation.
+      this.gl.compile(this.scene, this.camera);
+      for (const icon of Object.values(this.combatView.icons)) this.gl.initTexture(icon.map);
+    }
     if (!this.combatView) return;
     this.combatView.game = game;
     this.combatView.reset();
