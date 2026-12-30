@@ -13,10 +13,25 @@ node tests/track-definitions.mjs
 node tests/track-geometry.mjs
 node tests/track-curves.mjs
 node tests/track-junctions.mjs
+node tests/track-surface.mjs
+node tests/surface-validity.mjs
+node tests/surface-reference.mjs
 git diff --check
 ```
 
-In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility and isolated planar geometry. Browser boot exercises the remaining production imports.
+In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility, isolated planar geometry and isolated spatial surfaces. Browser boot exercises the remaining production imports.
+
+## A2C.1 spatial surfaces
+
+Run the full sequence above (45 syntax checks, 12 suites). The final three suites cover [schema 4](../docs/tracks.md#a2c1-spatial-surfaces) without a server. Inputs in surface-fixture.mjs are test data only.
+
+- track-surface tests constant slopes and banks, closure, API boundaries, output reuse and winding.
+- surface-validity tests schema isolation, invalid geometry, budgets and projection against exhaustive interval projections (seed 4613).
+- surface-reference compares Bernstein positions and derivatives, a trigonometric guide, composite Simpson lengths and every facet centroid at 25 and 5 mm. Arrays are count, maximum and RMS in metres or radians. Also compares A2B at matched parameter and checks arbitrary triangle weights and diagonal samples (seed 9017).
+
+Run `node --expose-gc tests/surface-bench.mjs` separately on an idle machine. Five warmups then 21 batches per operation. Median/p95/max of batch means in µs per call, two builds or 8192 queries per batch. Compare the same 90 m flat input on A2B and A2C.1, then the 24-knot technical and 128-knot fine fixtures. Approximate retained heap and ArrayBuffer KiB from 12 live copies after GC. Release each group before the next case. No timing assertions.
+
+For scoped legacy smoke run `node tests/browser.mjs controls` and in a fresh PowerShell with DEFAULT_AI=1 and WINDOWS=high run `node tests/browser.mjs solo 5` per Chrome setup below. Check the six HP entries and console. For manual Browser use a temporary loopback static preview of the unmodified root, 844×390, RACE AI with Medium, camera, fire after a pickup and pause. Stop the preview.
 
 ## A2B smooth strips
 
