@@ -11,10 +11,15 @@ node tests/ai.mjs
 node tests/performance.mjs
 node tests/track-definitions.mjs
 node tests/track-geometry.mjs
+node tests/track-curves.mjs
 git diff --check
 ```
 
 In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility and isolated planar geometry. Browser boot exercises the remaining production imports.
+
+## A2B smooth strips
+
+Run `node tests/track-curves.mjs` for independent Hermite/Simpson references, offset and heading errors, two tolerances, seam, forward/reverse traversal, footprint, forbidden gap and malformed inputs. The first slice has 36 syntax checks and eight Node suites.
 
 ## A2 planar queries
 

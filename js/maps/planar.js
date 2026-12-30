@@ -1,5 +1,5 @@
-// Internal geometry schema 2. No registration, rendering or race rules.
-// Each cell is a convex strip between two shared, mitred cross sections.
+// Internal planar strips. No registration, rendering or race rules.
+import { flatten } from './curves.js';
 function check(ok, path, message) {
   if (!ok) throw new TypeError(path + ': ' + message);
 }
@@ -24,18 +24,14 @@ function side(e, p) {
   return (p.x - e.a.x) * e.nx + (p.z - e.a.z) * e.nz;
 }
 
-function route(data, main, path) {
-  fields(data, path, main ? ['id','points','halfWidth','entry','exit'] : ['points','halfWidth']);
-  const id = main ? data.id : 'main';
-  check(typeof id === 'string' && id.length <= 32 && /^[a-z][a-z0-9-]*$/.test(id), path + '.id', 'invalid ID');
+function polyline(data, id) {
   const { points, halfWidth } = data;
-  const closed = !main;
   check(Array.isArray(points) && points.length >= 4 && points.length <= 512,
     id + '.points', 'expected 4 to 512 distinct planar vertices');
   const n = points.length;
   const profile = Array.isArray(halfWidth);
   if (profile) check(halfWidth.length === n, id + '.halfWidth', 'need one knot per vertex');
-  const vertices = [], segments = [], seen = new Set();
+  const vertices = [], seen = new Set();
   for (let i = 0; i < n; ++i) {
     const p = points[i], field = id + '.points[' + i + ']';
     check(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
@@ -46,15 +42,26 @@ function route(data, main, path) {
     check(Number.isFinite(w) && w >= 3.5 && w <= 16, id + '.halfWidth[' + i + ']', 'expected 3.5 to 16 m');
     vertices.push({ x: p[0], z: p[1], w });
   }
+  return vertices;
+}
+
+function route(data, main, path, tolerance, budget) {
+  const key = tolerance ? 'knots' : 'points';
+  fields(data, path, main ? ['id',key,'halfWidth','entry','exit'] : [key,'halfWidth']);
+  const id = main ? data.id : 'main', closed = !main;
+  check(typeof id === 'string' && id.length <= 32 && /^[a-z][a-z0-9-]*$/.test(id), path + '.id', 'invalid ID');
+  const vertices = tolerance ? flatten(data,id,closed,tolerance,budget) : polyline(data,id);
+  const n = vertices.length, segments = [];
   let length = 0;
   for (let i = 0; i < (closed ? n : n - 1); ++i) {
     const e = edge(vertices[i], vertices[(i + 1) % n]);
-    check(e.length >= 2 && e.length <= 300, id + '.points[' + i + ']', 'segment must be 2 to 300 m');
+    if (tolerance) check(e.length >= .1, id + '.cell[' + i + ']', 'smooth segment below 0.1 m');
+    else check(e.length >= 2 && e.length <= 300, id + '.points[' + i + ']', 'segment must be 2 to 300 m');
     check(Math.abs(e.a.w - e.b.w) <= .15 * e.length, id + '.halfWidth[' + i + ']', 'taper exceeds 15%');
     segments.push({ ...e, id, index: i, s: length });
     length += e.length;
   }
-  for (let i = 0; i < n; ++i) {
+  for (let i = 0; !tolerance && i < n; ++i) {
     const a = segments[i - 1] ?? (closed ? segments.at(-1) : segments[0]);
     const b = segments[i] ?? a;
     const cos = dot(a, b);
@@ -69,16 +76,16 @@ function route(data, main, path) {
     const { a, b } = e;
     const corners = [a.left, b.left, b.right, a.right];
     const faces = corners.map((p, i) => edge(p, corners[(i + 1) % 4]));
-    check(faces.every((f, i) => f.length >= .5 && side(f, corners[(i + 2) % 4]) > EPS) &&
+    check(faces.every((f, i) => f.length >= (tolerance ? .02 : .5) && side(f, corners[(i + 2) % 4]) > EPS) &&
       dot(faces[0], e) > .9 && dot(faces[2], e) < -.9,
-      id + '.points[' + e.index + ']', 'collapsed, folded or steep offset edge');
+      id + '.' + key + '[' + (a.u ?? e.index) + ']', 'collapsed, folded or steep offset edge');
     e.faces = faces;
     e.minX = Math.min(...corners.map(p => p.x));
     e.maxX = Math.max(...corners.map(p => p.x));
     e.minZ = Math.min(...corners.map(p => p.z));
     e.maxZ = Math.max(...corners.map(p => p.z));
   }
-  return { id, length, closed, segments };
+  return { id, length, closed, segments, smooth: !!tolerance };
 }
 
 // Separating axes of both convex cells. Even tangency is illegal outside a
@@ -125,10 +132,15 @@ function attach(main, branch, key, s) {
 }
 
 export function buildPlanar(data) {
-  fields(data, 'geometry', ['schemaVersion','main','branches']);
-  check(data.schemaVersion === 2, 'schemaVersion', 'expected planar geometry 2');
+  const smooth = data?.schemaVersion === 3;
+  fields(data, 'geometry', smooth ? ['schemaVersion','main','branches','tolerance'] : ['schemaVersion','main','branches']);
+  check(smooth || data.schemaVersion === 2, 'schemaVersion', 'expected planar geometry 2 or 3');
+  const tolerance = smooth && data.tolerance === undefined ? .025 : data.tolerance;
+  if (smooth) check(Number.isFinite(tolerance) && tolerance >= .005 && tolerance <= .04,
+    'tolerance', 'expected 0.005 to 0.04 m');
   check(Array.isArray(data.branches) && data.branches.length <= 6, 'branches', 'expected up to 6 branches');
-  const main = route(data.main, null, 'main');
+  check(!smooth || !data.branches.length, 'branches', 'smooth mouths unsupported');
+  const main = route(data.main, null, 'main', tolerance, 2048);
   const routes = new Map([['main', main]]);
   let total = main.length, count = main.segments.length;
   for (const [i, def] of data.branches.entries()) {

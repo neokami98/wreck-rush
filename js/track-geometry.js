@@ -34,11 +34,36 @@ function pose(r, e, d, out) {
   out.leftZ = a.left.z + (b.left.z - a.left.z) * t;
   out.rightX = a.right.x + (b.right.x - a.right.x) * t;
   out.rightZ = a.right.z + (b.right.z - a.right.z) * t;
+  if (r.smooth) {
+    // The interpolated physical section defines the continuous driving frame.
+    const x = out.rightX - out.leftX, z = out.rightZ - out.leftZ;
+    const width = Math.sqrt(x*x + z*z);
+    out.halfWidth = width/2;
+    out.nx = x/width;
+    out.nz = z/width;
+    out.tx = out.nz;
+    out.tz = -out.nx;
+  }
   return out;
 }
 
 function along(e, x, z) {
   return clamp((x - e.a.x) * e.tx + (z - e.a.z) * e.tz, e.length);
+}
+
+// Invert the ruled quad. The point lies on the section where
+// cross(P - centre(t), right(t) - centre(t)) vanishes. Convexity gives
+// opposite endpoint signs and the decreasing root. Rationalise near t=0.
+function section(e, x, z) {
+  const { a,b } = e;
+  const px = x-a.x, pz = z-a.z, dx = b.x-a.x, dz = b.z-a.z;
+  const rx = a.right.x-a.x, rz = a.right.z-a.z;
+  const ux = b.right.x-b.x-rx, uz = b.right.z-b.z-rz;
+  const A = dz*ux-dx*uz, B = px*uz-pz*ux-dx*rz+dz*rx, C = px*rz-pz*rx;
+  if (C <= 0) return 0;
+  if (A+B+C >= 0) return e.length;
+  const root = Math.sqrt(Math.max(0,B*B-4*A*C));
+  return clamp((B <= 0 ? 2*C/(root-B) : (-B-root)/(2*A))*e.length,e.length);
 }
 
 // First entry into the circular cap. Reject receding and tangent motion.
@@ -75,6 +100,7 @@ export function createGeometry(definition) {
   const names = Object.freeze(Array.from(routes.values(), r => Object.freeze({
     id: r.id, length: r.length, closed: r.closed, starts: Object.freeze(r.segments.map(e => e.s)),
     entry: r.entry, exit: r.exit,
+    ...(r.smooth && { parameters: Object.freeze(r.segments.map(e => e.a.u)) }),
   })));
   for (const w of walls) {
     Object.freeze(w.a);
@@ -113,10 +139,11 @@ export function createGeometry(definition) {
     let best = Infinity, selected, d;
     const list = local ? local.segments : cells;
     const n = list.length;
-    for (let i = local ? cell.index - 1 : 0; i < (local ? cell.index + 2 : n); i++) {
+    const span = local?.smooth ? 0 : 1;
+    for (let i = local ? cell.index - span : 0; i < (local ? cell.index + span + 1 : n); i++) {
       if (local && !local.closed && (i < 0 || i >= n)) continue;
       const e = list[(i + n) % n];
-      const u = along(e, x, z);
+      const u = local?.smooth ? section(e,x,z) : along(e, x, z);
       const a = x - e.a.x - u * e.tx, b = z - e.a.z - u * e.tz;
       const dist = a * a + b * b;
       if (dist < best - 1e-18) {
