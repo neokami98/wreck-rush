@@ -1,6 +1,14 @@
 // Node CPU microbenchmark. Keep the browser closed while measuring.
-import { createGeometry } from '../js/track-geometry.js';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fixture, ring } from './geometry-fixture.mjs';
+import { circle, bends, joined } from './curve-fixture.mjs';
+
+// Optional path to an unmodified A2 git archive. Same probes for both
+// implementations on schema 2. Only the candidate accepts schema 3.
+const baseline = process.argv[2];
+const { createGeometry } = await import(baseline ?
+  pathToFileURL(resolve(baseline,'js/track-geometry.js')).href : '../js/track-geometry.js');
 
 let checksum = 0;
 function measure(name, count, run) {
@@ -15,7 +23,9 @@ function measure(name, count, run) {
 }
 
 console.log(process.version, 'measured calls, min/median/p95/max batch mean in us per call');
-for (const data of [fixture(), ring(160,350), ring()]) {
+const cases = [fixture(), ring()];
+if (!baseline) cases.push(circle(12),joined(),{...bends(),tolerance:.005});
+for (const data of cases) {
   const g = createGeometry(data);
   console.log(g.routes.length, 'routes', g.routes.reduce((sum,r)=>sum+r.starts.length,0),
     'segments', g.walls.length, 'walls', Math.round(g.routes.reduce((sum,r)=>sum+r.length,0)), 'm');
@@ -28,7 +38,10 @@ for (const data of [fixture(), ring(160,350), ring()]) {
     const p = g.sample(r.id,s);
     const x = p.x + p.nx*(i%3-1), z = p.z + p.nz*(i%3-1);
     const state = g.acquire(x,z);
-    return { x, z, dx: .85*p.tx, dz: .85*p.tz, p, state, unhinted: { id: state.id, px:x, pz:z } };
+    const w = g.walls[(i*137)%g.walls.length];
+    const rx = (w.a.x+w.b.x)/2, rz = (w.a.z+w.b.z)/2;
+    if (!g.boundary(rx,rz,2.5).corrected) throw new Error('invalid recovery probe');
+    return { x, z, rx, rz, dx: .85*p.tx, dz: .85*p.tz, p, state, unhinted: { id: state.id, px:x, pz:z } };
   });
   const out = {};
   measure('sample', 2048, i => g.sample(probes[i].p.id, probes[i].p.s, out).x);
@@ -42,6 +55,7 @@ for (const data of [fixture(), ring(160,350), ring()]) {
     return g.follow(q.state,q.x+q.dx,q.z+q.dz,out).s;
   });
   measure('boundary', 512, i => g.boundary(probes[i].x,probes[i].z,2.5,out).clearance);
+  measure('recovery', 512, i => g.boundary(probes[i].rx,probes[i].rz,2.5,out).x);
   measure('sweep', 512, i => {
     const q = probes[i];
     return g.sweep(q.x,q.z,q.dx,q.dz,2.5,out).time;

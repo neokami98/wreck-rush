@@ -22,6 +22,16 @@ In order these test transport prediction and contact under loss, session lifetim
 
 Run `node tests/track-curves.mjs` for independent Hermite/Simpson references, offset and heading errors, two tolerances, seam, forward/reverse traversal, footprint, forbidden gap and malformed inputs. Run `node tests/track-junctions.mjs` for ray parity and split-by-midpoint boundaries from public sections, numerical first-contact search, route transitions, corrections and malformed mouths (seed 7721). Both slices together have 37 syntax checks and nine Node suites.
 
+For same-machine A2 / A2B timings run these separately from browser tests. Use an empty temporary export. Recovery probes are exposed rail midpoints with a 2.5 m radius. Cases are the 17-cell fixture and 512 ring for both, then tight 12 m bend, joined and dense variable-width curves on A2B only.
+
+```powershell
+$a2 = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+git archive --format=tar -o "$a2/base.tar" bbbc98eb384e11dc6c4a9b77d5273fce8caceff0 js/track-geometry.js js/maps/planar.js
+tar -xf "$a2/base.tar" -C $a2
+node --expose-gc tests/geometry-bench.mjs $a2
+node --expose-gc tests/geometry-bench.mjs
+```
+
 ## A2 planar queries
 
 Run `node tests/track-geometry.mjs` for seeded segment and swept-distance references, route continuity, joined rails, footprint, correction and rejection cases. See [schema 2 limits](../docs/tracks.md). Fixtures are test-only. Run `node --expose-gc tests/geometry-bench.mjs` separately on an idle machine. The benchmark prints segment and wall counts, measured calls and min/median/p95/max batch means after five warmups. Retained heap estimates use 16 live builds after explicit GC. The checksum makes the workload observable. No timing threshold.
