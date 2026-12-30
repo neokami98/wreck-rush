@@ -12,6 +12,7 @@ node tests/performance.mjs
 node tests/track-definitions.mjs
 node tests/track-geometry.mjs
 node tests/track-curves.mjs
+node tests/track-junctions.mjs
 git diff --check
 ```
 
@@ -19,7 +20,7 @@ In order these test transport prediction and contact under loss, session lifetim
 
 ## A2B smooth strips
 
-Run `node tests/track-curves.mjs` for independent Hermite/Simpson references, offset and heading errors, two tolerances, seam, forward/reverse traversal, footprint, forbidden gap and malformed inputs. The first slice has 36 syntax checks and eight Node suites.
+Run `node tests/track-curves.mjs` for independent Hermite/Simpson references, offset and heading errors, two tolerances, seam, forward/reverse traversal, footprint, forbidden gap and malformed inputs. Run `node tests/track-junctions.mjs` for ray parity and split-by-midpoint boundaries from public sections, numerical first-contact search, route transitions, corrections and malformed mouths (seed 7721). Both slices together have 37 syntax checks and nine Node suites.
 
 ## A2 planar queries
 

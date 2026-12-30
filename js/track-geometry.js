@@ -17,7 +17,7 @@ function contains(e, x, z) {
   return true;
 }
 
-function pose(r, e, d, out) {
+function pose(r, e, d, out, px, pz) {
   const t = d / e.length, { a, b } = e;
   out.id = r.id;
   out.index = e.index;
@@ -43,6 +43,19 @@ function pose(r, e, d, out) {
     out.nz = z/width;
     out.tx = out.nz;
     out.tz = -out.nx;
+    if (e.chart) {
+      const x = px ?? out.x, z = pz ?? out.z;
+      for (const m of e.chart) {
+        if (!contains(m,x,z)) continue;
+        const u = section(m,x,z), t = u/m.length;
+        const cx = m.a.x + t*(m.b.x-m.a.x), cz = m.a.z + t*(m.b.z-m.a.z);
+        const rx = m.a.right.x + t*(m.b.right.x-m.a.right.x) - cx;
+        const rz = m.a.right.z + t*(m.b.right.z-m.a.right.z) - cz;
+        const fraction = Math.abs(((x-cx)*rx+(z-cz)*rz)/(rx*rx+rz*rz));
+        out.anchor += clamp(2-2*fraction,1)*(m.s+u-out.anchor);
+        break;
+      }
+    }
   }
   return out;
 }
@@ -158,7 +171,8 @@ export function createGeometry(definition) {
       selected = r.segments[(selected.index + 1) % r.segments.length];
       d = 0;
     }
-    pose(r, selected, d, out);
+    if (local) pose(r, selected, d, out, x, z);
+    else pose(r, selected, d, out);
     out.px = x;
     out.pz = z;
     out.distance = Math.sqrt(best);
