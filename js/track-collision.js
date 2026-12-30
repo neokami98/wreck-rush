@@ -117,12 +117,15 @@ export function createCollision(data,options={}) {
   function fit(x,y,z,yaw,owner,out={}) {
     pose(x,y,z,yaw);
     const hit=owned(x,y,z,owner);
+    return placement(x,hit.y,z,yaw,hit.cell,out);
+  }
+  function placement(x,y,z,yaw,cell,out) {
     reset(out);
     place(x,y,z,yaw);
-    const failure=check(box,hit.cell,out);
+    const failure=check(box,cell,out);
     // Even the lowest part of the clipped footprint must be able to
     // reach this bottom without crossing a declared upper soffit.
-    if (failure || !(out.highest>=hit.y-1e-8 && out.highest<=hit.y+1.5 &&
+    if (failure || !(out.highest>=y-1e-8 && out.highest<=y+1.5 &&
         out.highest+.14-out.lowest<=headroom)) {
       out.status=failure ?? 'unsupported';
       out.safe=0;
@@ -135,7 +138,9 @@ export function createCollision(data,options={}) {
     pose(x,y,z,0);
     pose(toX,y,toZ,0);
     range(Math.hypot(toX-x,toZ-z),0,16);
-    out.status=walk(owned(x,y,z,owner),toX,toZ,out);
+    const hit=owned(x,y,z,owner);
+    out.startY=hit.y;
+    out.status=walk(hit,toX,toZ,out);
     return out;
   }
 
@@ -154,12 +159,13 @@ export function createCollision(data,options={}) {
       out.status=path.status;
       return out;
     }
-    fit(x,y,z,yaw,owner,from);
+    // Both endpoint identities and heights were established by the walk.
+    placement(x,path.startY,z,yaw,owner.cell,from);
     if (from.status!=='clear') {
       out.status=from.status;
       return out;
     }
-    fit(toX,path.y,toZ,toYaw,path.owner,to);
+    placement(toX,path.y,toZ,toYaw,path.owner.cell,to);
     if (to.bottom===null) {
       out.status=to.status;
       return out;
