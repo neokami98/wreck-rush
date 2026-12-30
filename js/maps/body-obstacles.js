@@ -69,6 +69,8 @@ export function obstacles(road,config) {
 // of a segment. A prism also has a third point and a sloping top plane.
 export function separator() {
   let box,p,result;
+  // On each unit axis translation v*t must lie in [lo,hi]. Track
+  // both the nominal entry and a padded lower bound for safe stopping.
   function axis(x,y,z,feature) {
     const len = Math.sqrt(x*x+y*y+z*z);
     if (!len) return true; // parallel edges
@@ -80,15 +82,33 @@ export function separator() {
     const r = Math.abs(x*box.sin+z*box.cos)*box.l+Math.abs(x*box.cos-z*box.sin)*box.w;
     const hi = Math.max(d,e,f)+r+(y>0 ? y*p.up : -y*(p.down+box.h));
     const lo = Math.min(d,e,f)-r-(y>0 ? y*(p.down+box.h) : -y*p.up);
-    if (hi < -PAD || lo > PAD) return false;
+    const v=x*box.dx+y*box.dy+z*box.dz;
+    if (hi+PAD<Math.min(0,v) || lo-PAD>Math.max(0,v)) return false;
     const depth = Math.min(hi,-lo);
     if (depth<result.depth-1e-11) {
       result.depth = depth;
       const sign = hi<=-lo ? 1 : -1;
-      result.feature = feature==='top' && sign<0 ? 'underside' : feature;
-      result.nx = sign*x;
-      result.ny = sign*y;
-      result.nz = sign*z;
+      result.startFeature = feature==='top' && sign<0 ? 'underside' : feature;
+      result.sx=sign*x; result.sy=sign*y; result.sz=sign*z;
+    }
+    // A touching plane that stays tangent or opens precludes entry
+    // into this convex primitive. Never ignore other primitives.
+    if ((Math.abs(hi)<=1e-11 && v>=0) || (Math.abs(lo)<=1e-11 && v<=0)) result.opens=true;
+    if (!v) {
+      if (hi<0 || lo>0) result.exit=-Infinity;
+      return true;
+    }
+    const entry=(v>0 ? lo : hi)/v, exit=(v>0 ? hi : lo)/v;
+    const margin=PAD/Math.abs(v);
+    result.lower=Math.max(result.lower,entry-margin);
+    result.upper=Math.min(result.upper,exit+margin);
+    if (result.lower>result.upper) return false;
+    result.exit=Math.min(result.exit,exit);
+    if (entry>result.entry) {
+      const sign=v>0 ? -1 : 1;
+      result.entry=entry;
+      result.feature=feature==='top' && sign<0 ? 'underside' : feature;
+      result.nx=sign*x; result.ny=sign*y; result.nz=sign*z;
     }
     return true;
   }
@@ -101,6 +121,8 @@ export function separator() {
   return function test(body,shape,out) {
     box=body; p=shape; result=out;
     out.depth=Infinity;
+    out.entry=-Infinity; out.exit=Infinity;
+    out.lower=0; out.upper=1; out.opens=false;
     const {a,b,c,normal:n,side} = p;
     if (n) {
       if (!axis(n.nx,n.ny,n.nz,'top') || !edge(b,c,side===1 ? 'side' : null) ||

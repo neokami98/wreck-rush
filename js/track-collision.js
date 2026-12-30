@@ -4,6 +4,7 @@ import { createDeckSurface } from './track-decks.js';
 import { fields } from './maps/spatial.js';
 import { obstacles, separator } from './maps/body-obstacles.js';
 import { support } from './maps/body-support.js';
+import { walker } from './maps/body-trace.js';
 
 const defaults = {halfWidth:1.04,halfLength:2.06,height:1.3,rail:1.1,thickness:.5};
 function range(value,min,max) {
@@ -36,21 +37,25 @@ export function createCollision(data,options={}) {
     }
   }
   const mesh = obstacles(road,config), test = separator(), check = support(road,mesh);
+  const walk=walker(road,mesh);
   const box = {w,l,h,dx:0,dy:0,dz:0}, result={}, query={};
-  function place(x,y,z,yaw) {
+  function place(x,y,z,yaw,dx=0,dy=0,dz=0,pad=0) {
     box.x=x; box.y=y; box.z=z;
+    box.dx=dx; box.dy=dy; box.dz=dz;
+    box.w=w+pad; box.l=l+pad;
     box.sin=Math.sin(yaw); box.cos=Math.cos(yaw);
   }
-  function contact(out,p) {
+  function contact(out,p,start) {
     out.id=p.id;
     out.cell=p.cell;
     out.region=regions[p.cell];
     out.side=p.side;
     out.kind=p.normal ? 'slab' : 'rail';
-    out.feature=result.feature ?? 'ambiguous';
-    out.nx=result.feature ? result.nx : null;
-    out.ny=result.feature ? result.ny : null;
-    out.nz=result.feature ? result.nz : null;
+    const feature=start ? result.startFeature : result.feature;
+    out.feature=feature ?? 'ambiguous';
+    out.nx=feature ? (start ? result.sx : result.nx) : null;
+    out.ny=feature ? (start ? result.sy : result.ny) : null;
+    out.nz=feature ? (start ? result.sz : result.nz) : null;
   }
   function reset(out) {
     out.status='clear';
@@ -58,25 +63,44 @@ export function createCollision(data,options={}) {
     out.id=out.cell=out.region=out.side=out.kind=out.feature=null;
     out.nx=out.ny=out.nz=null;
     out.bottom=null;
+    out.safe=out.time=1;
+    out.initial=null;
+    out.supportCells=0;
+    out.highest=null;
   }
   function inspect(out) {
     const ids=mesh.candidates(box,out);
-    if (out.status==='budget') return out;
+    if (out.status==='budget') { out.safe=0; return out; }
     for (let i=0; i<out.candidates; i++) {
       const p=mesh.shapes[ids[i]];
       if (!test(box,p,result)) continue;
-      const status=result.depth>1e-8 ? 'overlap' : 'touch';
+      const start=result.depth>=-1e-8;
+      const status=start ? (result.depth>1e-8 ? 'overlap' : 'touch') :
+        result.entry<=Math.min(1,result.exit) ? 'hit' : 'possible';
+      if (start && out.initial!=='overlap') out.initial=status;
+      if (result.opens && (box.dx || box.dy || box.dz)) continue;
+      const time=start ? 0 : Math.max(0,Math.min(1,result.entry));
+      out.safe=Math.min(out.safe,result.lower);
       out.contacts++;
-      if (out.status==='overlap' && status==='touch') continue;
-      if (status===out.status && p.id>out.id) continue;
+      if (out.id!==null && (time>out.time || (time===out.time &&
+          (out.status==='overlap' && status!=='overlap' ||
+           status===out.status && p.id>out.id)))) continue;
       out.status=status;
-      contact(out,p);
+      out.time=time;
+      contact(out,p,start);
     }
     return out;
   }
   function overlap(x,y,z,yaw,out={}) {
     pose(x,y,z,yaw);
     place(x,y,z,yaw);
+    reset(out);
+    return inspect(out);
+  }
+  function sweep(x,y,z,yaw,dx,dy,dz,out={}) {
+    pose(x,y,z,yaw);
+    range(Math.hypot(range(dx,-16,16),range(dy,-16,16),range(dz,-16,16)),0,16);
+    place(x,y,z,yaw,dx,dy,dz);
     reset(out);
     return inspect(out);
   }
@@ -94,10 +118,77 @@ export function createCollision(data,options={}) {
     const failure=check(box,hit.cell,out);
     if (failure || !(out.highest>=hit.y-1e-8 && out.highest<=hit.y+1.5)) {
       out.status=failure ?? 'unsupported';
+      out.safe=0;
       return out;
     }
     box.y=out.bottom=out.highest+.14;
     return inspect(out);
   }
-  return Object.freeze({road,config,fit,overlap});
+  function trace(x,y,z,owner,toX,toZ,out={}) {
+    pose(x,y,z,0);
+    pose(toX,y,toZ,0);
+    range(Math.hypot(toX-x,toZ-z),0,16);
+    out.status=walk(owned(x,y,z,owner),toX,toZ,out);
+    return out;
+  }
+
+  // Atomic segment. Trace supplies the continuous ground path, fitted
+  // endpoints define a linear bottom path. Do not integrate a partial stop.
+  const from={}, to={}, footprint={};
+  function move(x,y,z,yaw,owner,toX,toZ,toYaw,out={}) {
+    pose(x,y,z,yaw);
+    pose(toX,y,toZ,toYaw);
+    const delta=Math.atan2(Math.sin(toYaw-yaw),Math.cos(toYaw-yaw));
+    range(Math.abs(delta),0,.2);
+    reset(out);
+    const path=trace(x,y,z,owner,toX,toZ,out.path ??= {});
+    out.owner=owner; out.y=y; out.safe=0;
+    if (path.status!=='clear') {
+      out.status=path.status;
+      return out;
+    }
+    fit(x,y,z,yaw,owner,from);
+    if (from.status!=='clear') {
+      out.status=from.status;
+      return out;
+    }
+    fit(toX,path.y,toZ,toYaw,path.owner,to);
+    if (to.bottom===null) {
+      out.status=to.status;
+      return out;
+    }
+    const dx=toX-x, dy=to.bottom-from.bottom, dz=toZ-z;
+    range(Math.hypot(dx,dy,dz),0,16);
+    const pad=2*Math.hypot(w,l)*Math.sin(Math.abs(delta)/4);
+    place(x,from.bottom,z,yaw+delta/2,dx,dy,dz,pad);
+    out.safe=1;
+    inspect(out);
+    if (out.status!=='clear' || to.status!=='clear') {
+      if (pad && out.status!=='budget') out.status='possible';
+      else if (out.status==='clear') out.status='uncertain';
+      out.safe=0;
+      return out;
+    }
+    // The rectangle enclosing both translated end boxes also contains
+    // their convex hull. Require the entire rectangle on one local sheet.
+    box.x+=dx/2; box.z+=dz/2;
+    box.w+=Math.abs(dx*box.cos-dz*box.sin)/2;
+    box.l+=Math.abs(dx*box.sin+dz*box.cos)/2;
+    const failure=check(box,owner.cell,footprint,false);
+    out.supportCells=footprint.supportCells;
+    if (failure) {
+      out.status=failure; out.safe=0;
+      return out;
+    }
+    for (let i=0; i<path.count; i++) {
+      const {t,y:ground}=path.steps[i], rise=from.bottom+t*dy-ground;
+      if (rise<0 || rise>1.65) {
+        out.status='unsupported'; out.safe=0;
+        return out;
+      }
+    }
+    out.owner=path.owner; out.y=path.y; out.bottom=to.bottom;
+    return out;
+  }
+  return Object.freeze({road,config,fit,overlap,sweep,trace,move});
 }
