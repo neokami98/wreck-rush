@@ -1,6 +1,7 @@
 // Isolated spatial road. The guide describes the design. Only indexed facets
 // describe physical positions and normals, including on changing banks.
 import { buildGuide, evaluate } from './maps/spatial.js';
+import { validateProjection } from './maps/surface-topology.js';
 
 function coordinate(value, end, closed) {
   if (!Number.isFinite(value)) throw new RangeError('expected finite station or parameter');
@@ -25,7 +26,7 @@ function checkIndex(i,count) {
   if (!Number.isInteger(i) || i<0 || i>=count) throw new RangeError('invalid surface index');
 }
 
-function mesh({ sections,lanes,starts }) {
+function mesh({ sections,lanes,starts,turns }) {
   const columns = lanes*2+1, cells = starts.length-1;
   const vertices = new Float64Array(sections.length*columns*3);
   const indices = new Uint32Array(cells*lanes*12);
@@ -37,7 +38,7 @@ function mesh({ sections,lanes,starts }) {
     }
   }
 
-  function face(i,a,b,c) {
+  function face(i,a,b,c,start,end,threshold) {
     indices[i] = a;
     indices[i+1] = b;
     indices[i+2] = c;
@@ -49,6 +50,12 @@ function mesh({ sections,lanes,starts }) {
     const nx = y*w-z*v, ny = z*u-x*w, nz = x*v-y*u;
     const scale = Math.hypot(nx,ny,nz);
     if (!(ny>1e-6)) throw new TypeError('folded surface face '+i/3);
+    // Every guide normal is within half the cell's turn budget of one end.
+    for (const up of [start,end]) {
+      if (!(nx*up[0]+ny*up[1]+nz*up[2]>=scale*threshold)) {
+        throw new TypeError('excessive facet angle '+i/3);
+      }
+    }
     normals[i] = nx/scale;
     normals[i+1] = ny/scale;
     normals[i+2] = nz/scale;
@@ -56,10 +63,13 @@ function mesh({ sections,lanes,starts }) {
 
   let index = 0;
   for (let i=0; i<cells; i++) {
+    const next = (i+1)%sections.length;
+    const start = sections[i].up, end = sections[next].up;
+    const threshold = Math.cos(.28-turns[i]/2);
     for (let j=0; j<columns-1; j++) {
-      const a = i*columns+j, c = (i+1)%sections.length*columns+j;
-      face(index,a,a+1,c+1);
-      face(index+3,a,c+1,c);
+      const a = i*columns+j, c = next*columns+j;
+      face(index,a,a+1,c+1,start,end,threshold);
+      face(index+3,a,c+1,c,start,end,threshold);
       index += 6;
     }
   }
@@ -68,6 +78,7 @@ function mesh({ sections,lanes,starts }) {
 
 export function createSurface(data) {
   const guide = buildGuide(data);
+  validateProjection(guide.sections,guide.closed);
   const { starts,parameters,spans,lanes,length,closed,tolerance,maxError } = guide;
   const { vertices,indices,normals,columns,cells } = mesh(guide);
   const vertexCount = vertices.length/3, triangleCount = indices.length/3;

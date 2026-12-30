@@ -34,7 +34,7 @@ for (const grade of [0,.15,-.15]) {
 
 const data = circuit(), road = createSurface(data);
 assert.equal(road.vertexCount,road.cells*road.columns);
-assert.equal(road.triangleCount,road.cells*4*(road.columns-1)/2);
+assert.equal(road.triangleCount,road.cells*2*(road.columns-1));
 for (const turns of [-9,-3,-1,0,1,3,9]) {
   assert.deepEqual(road.sample(road.length*turns),road.sample(0));
   assert.deepEqual(road.guideAt(data.knots.length*turns),road.guideAt(0));

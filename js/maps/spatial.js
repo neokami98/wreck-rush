@@ -17,7 +17,8 @@ function fields(obj, path, names) {
 }
 
 function array(values, path, min, max) {
-  check(Array.isArray(values) && values.length >= min && values.length <= max &&
+  check(Array.isArray(values) && Object.getPrototypeOf(values)===Array.prototype &&
+    values.length >= min && values.length <= max &&
     Reflect.ownKeys(values).length === values.length+1, path, 'expected dense array of length '+min+' to '+max);
   for (let i=0; i<values.length; i++) {
     check(Object.hasOwn(values,i) && 'value' in Object.getOwnPropertyDescriptor(values,i),path,'expected plain array');
@@ -89,6 +90,15 @@ function bounds(s,l,r,a,b,lanes) {
   const acceleration = t => s.q.map((q,i) => 2*q+6*t*s.c[i]);
   const start = velocity(l), left = acceleration(l), right = acceleration(r);
   const controls = [start,start.map((x,i) => x+left[i]*dt/2),velocity(r)];
+  // Exact witnesses give a useful error before a neighbouring leaf gets
+  // arbitrarily short. Acceptance still requires the whole-interval bounds.
+  const mid = (l+r)/2, d = velocity(mid), speed = horizontal(d);
+  check(speed>=.1,s.path,'horizontal speed below 0.1');
+  check(Math.abs(d[1])<=.25*speed,s.path,'grade exceeds 25%');
+  check(6*mid*(1-mid)*Math.abs(s.dw)<=.15*speed,s.path,'excessive taper');
+  check(6*mid*(1-mid)*Math.abs(s.db)<=.018*speed,s.path,'excessive bank rate');
+  check((s.a.w+ease(mid)*s.dw)*norm(acceleration(mid))<=.7*speed*speed,
+    s.path,'curvature or offset collapse');
   const v = Math.min(...controls.map(d => (chord[0]*d[0]+chord[2]*d[2])/h));
   if (!(v>=.1)) return 'horizontal speed';
   if (controls.some(d => Math.abs(d[1])>.25*v)) return 'grade';

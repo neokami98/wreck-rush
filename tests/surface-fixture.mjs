@@ -2,6 +2,12 @@
 export const knot = (point,tangent,halfWidth=7,bank=0) => ({point,tangent,halfWidth,bank});
 export const open = (...knots) => ({ schemaVersion:4, closed:false, knots });
 
+export function flat({ main:{knots,halfWidth} }) {
+  const xyz = ([x,z]) => [x,0,z];
+  return {schemaVersion:4, closed:true, knots:knots.map(({point,tangent},i) =>
+    knot(xyz(point),xyz(tangent),Array.isArray(halfWidth) ? halfWidth[i] : halfWidth))};
+}
+
 export function circuit(n=24,tolerance=.025) {
   const step = 2*Math.PI/n;
   const knots = Array.from({length:n},(_,i) => {
