@@ -31,30 +31,49 @@ function plane(vertices) {
 // Both triangles wind clockwise in X/Z. Contained vertices include collinear
 // endpoints. The only other extrema are proper edge crossings.
 export function intersect(upper,lower) {
-  const a = plane(upper), b = plane(lower);
+  return minimum(plane(upper),plane(lower));
+}
+
+// Cache each of the 18 edge/vertex determinants once. One strictly
+// separating edge is sufficient to reject an entire projected pair.
+function distances(edges,points) {
+  const d = [];
+  for (let i=0; i<3; i++) {
+    const a = edges[i], b = edges[(i+1)%3];
+    const x = side(a,b,points[0]), y = side(a,b,points[1]), z = side(a,b,points[2]);
+    if (x<0n && y<0n && z<0n) return null;
+    d.push(x,y,z);
+  }
+  return d;
+}
+
+function minimum(a,b) {
+  const ab = distances(a.points,b.points);
+  if (!ab) return null;
+  const ba = distances(b.points,a.points);
+  if (!ba) return null;
   let min = null, interior = false;
   function include(p) {
     const n = a.height(p)*b.area-b.height(p)*a.area;
     const d = a.area*b.area*p.w;
     if (!min || n*min.d<min.n*d) min = { n,d,p };
   }
-  function contained(points,[a,b,c]) {
-    for (const p of points) {
-      const x = side(a,b,p), y = side(b,c,p), z = side(c,a,p);
+  function contained(points,d) {
+    for (let i=0; i<3; i++) {
+      const x = d[i], y = d[i+3], z = d[i+6];
       if (x>=0n && y>=0n && z>=0n) {
         if (x && y && z) interior = true;
-        include(p);
+        include(points[i]);
       }
     }
   }
-  contained(a.points,b.points);
-  contained(b.points,a.points);
+  contained(a.points,ba);
+  contained(b.points,ab);
   for (let i=0; i<3; i++) {
     const p = a.points[i], q = a.points[(i+1)%3];
     for (let j=0; j<3; j++) {
-      const r = b.points[j], s = b.points[(j+1)%3];
-      const u = side(r,s,p), v = side(r,s,q);
-      if (!opposite(u,v) || !opposite(side(p,q,r),side(p,q,s))) continue;
+      const u = ba[3*j+i], v = ba[3*j+(i+1)%3];
+      if (!opposite(u,v) || !opposite(ab[3*i+j],ab[3*i+(j+1)%3])) continue;
       const left = v<0n ? -v : v, right = u<0n ? -u : u;
       include({x:left*p.x+right*q.x,z:left*p.z+right*q.z,w:left+right});
       interior = true;
@@ -87,7 +106,7 @@ export function provePair(road,upper,lower,rule,stats) {
   for (const u of a) for (const l of b) {
     if (u.maxX<l.minX || l.maxX<u.minX || u.maxZ<l.minZ || l.maxZ<u.minZ) continue;
     if (++stats.exactPairs>50000) throw new TypeError('crossing facet budget exceeded');
-    const hit = intersect(u.points,l.points);
+    const hit = minimum(u.plane ??= plane(u.points),l.plane ??= plane(l.points));
     if (!hit) continue;
     found = true;
     stats.contacts++;

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createDeckSurface } from '../js/track-decks.js';
 import { createSurface } from '../js/track-surface.js';
-import { eight } from './deck-fixture.mjs';
+import { crowded, eight, multiple, pinch } from './deck-fixture.mjs';
+import { buildGuide } from '../js/maps/spatial.js';
+import { inspectProjection } from '../js/maps/surface-topology.js';
 import { circuit } from './surface-fixture.mjs';
 
 const input = eight(), route = createDeckSurface(input), [proof] = route.crossings;
@@ -66,3 +68,21 @@ for (const delta of [-(2**-50),0,2**-50]) {
 }
 console.log('Strict parity, crossing proof,',rejects,'invalid edits, intersection and threshold passed',
   route.cells,route.triangleCount,route.stats,proof);
+
+assert.equal(createDeckSurface(multiple()).crossings.length,3);
+const rose = multiple(true);
+for (const i of [8,24,40]) assert(Math.hypot(rose.knots[i].point[0],rose.knots[i].point[2])<1e-10);
+assert.throws(()=>createDeckSurface(rose),/undeclared overlap/);
+rose.crossings.push({...rose.crossings[0],id:'third',lower:[39,41]});
+assert.throws(()=>createDeckSurface(rose),/conflicting/);
+assert.equal(createDeckSurface(pinch(-.5)).crossings[0].gap,6);
+assert.throws(()=>createDeckSurface(pinch(0)),/contact-only/);
+assert.throws(()=>createDeckSurface(pinch(1e-7)),/unresolved near contact/);
+createDeckSurface({...pinch(.05),crossings:[]});
+const sections = buildGuide({...ring}).sections;
+sections[2] = sections[0];
+assert.throws(()=>inspectProjection(sections,true,()=>{}),/folded/);
+const heavy = createDeckSurface(crowded(.1));
+assert(heavy.stats.cellPairs>1700);
+assert.throws(()=>createDeckSurface(crowded(.12)),/crossing cell budget/);
+console.log('Three crossings, stack, pinch, fold, budget rejection and accepted control',heavy.stats);
