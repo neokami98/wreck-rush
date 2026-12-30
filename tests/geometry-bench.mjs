@@ -71,6 +71,7 @@ for (const data of cases) {
     global.gc();
     console.log('approx retained KiB per build', Math.round((process.memoryUsage().heapUsed-base)/copies.length/1024));
     checksum += copies[0].walls.length;
+    copies.length = 0; // Release before the next fixture's pre-build GC.
   }
 }
 console.log('checksum',checksum.toFixed(3));

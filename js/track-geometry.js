@@ -122,6 +122,36 @@ export function createGeometry(definition) {
   }
   Object.freeze(walls);
 
+  // Consecutive walls usually follow the same short piece of road. Skip
+  // only whole groups that provably cannot improve the result. Padding
+  // includes the face and endpoint tolerances. Keep original tie order.
+  const groups = [];
+  for (let start = 0; start < walls.length; start += 16) {
+    const end = Math.min(start+16,walls.length);
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let j=start; j<end; j++) {
+      const { a,b } = walls[j];
+      minX = Math.min(minX,a.x,b.x);
+      minZ = Math.min(minZ,a.z,b.z);
+      maxX = Math.max(maxX,a.x,b.x);
+      maxZ = Math.max(maxZ,a.z,b.z);
+    }
+    groups.push({ start,end,minX:minX-3*EPS,minZ:minZ-3*EPS,maxX:maxX+3*EPS,maxZ:maxZ+3*EPS });
+  }
+
+  function firstImpact(x,z,dx,dz,speed2,radius) {
+    const left = Math.min(x,x+dx)-radius, right = Math.max(x,x+dx)+radius;
+    const top = Math.min(z,z+dz)-radius, bottom = Math.max(z,z+dz)+radius;
+    let first = Infinity;
+    for (const g of groups) {
+      if (g.minX>right || g.maxX<left || g.minZ>bottom || g.maxZ<top) continue;
+      for (let i=g.start; i<g.end; i++) {
+        first = Math.min(first,impact(walls[i],x,z,dx,dz,speed2,radius));
+      }
+    }
+    return first;
+  }
+
   function sample(id, s, out = {}) {
     const r = routes.get(id);
     if (!r || !Number.isFinite(s)) throw new RangeError('expected a route ID and finite distance');
@@ -195,15 +225,19 @@ export function createGeometry(definition) {
   function clearance(x, z, radius, out) {
     const onRoad = !!inside(x, z);
     let best = Infinity, wall;
-    for (const e of walls) {
-      const u = along(e, x, z);
-      const cx = e.a.x + e.tx * u, cz = e.a.z + e.tz * u;
-      const d2 = (x - cx) ** 2 + (z - cz) ** 2;
-      if (d2 < best) {
-        best = d2;
-        wall = e;
-        out.cx = cx;
-        out.cz = cz;
+    for (const g of groups) {
+      const dx = Math.max(0,g.minX-x,x-g.maxX), dz = Math.max(0,g.minZ-z,z-g.maxZ);
+      if (dx*dx+dz*dz > best) continue;
+      for (let i=g.start; i<g.end; i++) {
+        const e = walls[i], u = along(e, x, z);
+        const cx = e.a.x + e.tx * u, cz = e.a.z + e.tz * u;
+        const d2 = (x - cx) ** 2 + (z - cz) ** 2;
+        if (d2 < best) {
+          best = d2;
+          wall = e;
+          out.cx = cx;
+          out.cz = cz;
+        }
       }
     }
     const d = Math.sqrt(best) * (onRoad ? 1 : -1);
@@ -253,9 +287,7 @@ export function createGeometry(definition) {
     out.invalidStart = !out.fits;
     let first = out.invalidStart ? 0 : Infinity;
     if (!out.invalidStart && speed2 > 0) {
-      for (const w of walls) {
-        first = Math.min(first, impact(w, x, z, dx, dz, speed2, radius));
-      }
+      first = firstImpact(x,z,dx,dz,speed2,radius);
     }
     out.hit = first <= 1;
     out.time = Math.min(1, first);
@@ -291,7 +323,7 @@ export function createGeometry(definition) {
     // A change of occupied strip is legal only via a real opening. A straight
     // step within one convex cell cannot cross an external wall.
     if (!contains(cell, px, pz)) {
-      for (const w of walls) if (impact(w, px, pz, x - px, z - pz, 0, 0) < 1 - EPS) return null;
+      if (firstImpact(px,pz,x-px,z-pz,0,0) < 1 - EPS) return null;
     }
     return project(x, z, cell, out);
   }
