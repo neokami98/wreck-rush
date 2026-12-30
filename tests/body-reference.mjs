@@ -232,3 +232,22 @@ for (let i=0; i<road.triangleCount; i+=2) {
 }
 assert(shallowCount>3500 && maxFraction<1e-9 && maxHeight<1e-9);
 console.log('Shallow crossings, maximum t and height errors',shallowCount,maxFraction,maxHeight);
+
+// A long chord on this tight, finely tessellated arc stays on the road,
+// but exhausts the walk. An initial edge tie may consume one iteration.
+for (const x of [5.01,5.5,6,7,8,9]) for (const dir of [1,-1]) {
+  const o=full.road.column(x,-8*dir).hits[0].owner;
+  const path=full.trace(x,0,-8*dir,o,x,8*dir);
+  assert.equal(path.status,'budget');
+  assert(path.count<=128 && path.covered>0 && path.covered<1);
+  assert.equal(path.safe,0);
+  assert.equal(path.owner,o);
+  let owner=o;
+  for (let k=-8; k<8; k+=4) {
+    const segment=full.trace(x,0,k*dir,owner,x,(k+4)*dir);
+    assert.equal(segment.status,'clear');
+    owner=segment.owner;
+  }
+  assert.equal(owner,full.road.column(x,8*dir).hits[0].owner);
+}
+console.log('12 dense walk budget stops and 48 accepted subdivisions');

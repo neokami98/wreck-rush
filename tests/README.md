@@ -19,10 +19,21 @@ node tests/surface-reference.mjs
 node tests/deck-validity.mjs
 node tests/deck-query.mjs
 node tests/deck-reference.mjs
+node tests/body-fit.mjs
+node tests/body-motion.mjs
+node tests/body-reference.mjs
 git diff --check
 ```
 
 In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility, isolated planar geometry and isolated spatial surfaces. Browser boot exercises the remaining production imports.
+
+## A2C.2B finite collision queries
+
+Run the full sequence above (62 syntax checks and 18 suites at this checkpoint). See the [contract](../docs/tracks.md#a2c2b-finite-collision-queries) and [report](../docs/reports/v0.7.0-a2c2b-codex.md). The final three scripts test static fit, continuous translation, ownership, turns, rejection and independent geometry. The reference suite uses seed 38819, exhaustive AABB sets, a three-variable linear feasibility oracle, projected line clipping, analytical rotating support and integer shallow crossings. All fixtures stay outside boot.
+
+Run `node --expose-gc tests/body-bench.mjs` alone, before Chrome. Five warmups then 21 batches. Times are median/p95/worst batch means in µs. Work columns give mean candidates, support cells, path intervals, contacts and safe fraction. Acquisition uses bucket entries, tested cells and tested faces instead. Unused columns are zero. Six means six consecutive geometry queries. Build memory uses five retained worlds after GC.
+
+Use the Chrome commands below and the local Browser smoke from A2C.1, including resume. Verify synchronized development and unchanged production refs, the oracle blob, boot imports and cleanup. The historical counts below apply to their named checkpoints.
 
 ## A2C.2A declared crossings
 

@@ -66,3 +66,19 @@ assert.equal(blocked.status,'overlap');
 assert.equal(blocked.region.deck,'upper');
 assert.equal(low.owner.deck,'lower');
 console.log('Flat, rails, deck ownership, overhead and 1623 varied fits, peak rise',peak);
+
+// A level row inside the rectangle is higher than the centre and every
+// corner. All top vertices are at or below zero, and knot 2 attains it.
+const crest=straight();
+for (const k of crest.knots) k.point[1]=-6;
+crest.knots[2].point[1]=0;
+const hill=createCollision(crest), centre=hill.road.column(159,-5).hits[0];
+assert(centre.y<0);
+for (const x of [156.94,161.06]) for (const z of [-6.04,-3.96]) {
+  assert(hill.road.column(x,z).hits[0].y<centre.y);
+}
+const top=hill.fit(159,centre.y,-5,yaw,centre.owner);
+assert.equal(top.status,'clear');
+assert.equal(top.highest,0);
+assert.equal(top.bottom,.14);
+console.log('Interior crest above all four corners and centre passed');
