@@ -8,7 +8,7 @@ function check(ok, path, reason) {
   if (!ok) throw new TypeError(path + ': ' + reason);
 }
 
-function fields(obj, path, names) {
+export function fields(obj, path, names) {
   check(obj && Object.getPrototypeOf(obj) === Object.prototype, path, 'expected plain data');
   for (const key of Reflect.ownKeys(obj)) {
     check(names.includes(key) && 'value' in Object.getOwnPropertyDescriptor(obj,key),
@@ -16,7 +16,7 @@ function fields(obj, path, names) {
   }
 }
 
-function array(values, path, min, max) {
+export function array(values, path, min, max) {
   check(Array.isArray(values) && Object.getPrototypeOf(values)===Array.prototype &&
     values.length >= min && values.length <= max &&
     Reflect.ownKeys(values).length === values.length+1, path, 'expected dense array of length '+min+' to '+max);

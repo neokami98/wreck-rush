@@ -79,6 +79,11 @@ function mesh({ sections,lanes,starts,turns }) {
 export function createSurface(data) {
   const guide = buildGuide(data);
   validateProjection(guide.sections,guide.closed);
+  return physicalSurface(guide);
+}
+
+// Internal assembly shared by the two topology validators.
+export function physicalSurface(guide) {
   const { starts,parameters,spans,lanes,length,closed,tolerance,maxError } = guide;
   const { vertices,indices,normals,columns,cells } = mesh(guide);
   const vertexCount = vertices.length/3, triangleCount = indices.length/3;

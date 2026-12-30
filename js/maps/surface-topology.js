@@ -34,6 +34,13 @@ function separated(a,b) {
 }
 
 export function validateProjection(sections,closed) {
+  inspectProjection(sections,closed,(j,i)=>{
+    throw new TypeError('projected cells touch or overlap '+j+' and '+i);
+  });
+}
+
+// Internal broad phase. A non-strict consumer must prove every reported pair.
+export function inspectProjection(sections,closed,visit) {
   const ends = sections.map(({centre:c,offset:r}) => ({
     left:{x:c[0]-r[0],z:c[2]-r[2]}, right:{x:c[0]+r[0],z:c[2]+r[2]},
   }));
@@ -46,8 +53,9 @@ export function validateProjection(sections,closed) {
       const b = cells[j];
       // A padded X or Z gap itself supplies a separating axis.
       if (a.maxX+EPS<b.minX || b.maxX+EPS<a.minX || a.maxZ+EPS<b.minZ || b.maxZ+EPS<a.minZ) continue;
-      if (!separated(a,b) && !separated(b,a)) throw new TypeError('projected cells touch or overlap '+j+' and '+i);
+      if (!separated(a,b) && !separated(b,a)) visit(j,i);
     }
     cells.push(a);
   }
+  return cells;
 }
