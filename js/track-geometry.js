@@ -1,0 +1,243 @@
+// Experimental planar queries. Kept outside the schema 1 import graph.
+import { buildPlanar } from './maps/planar.js';
+
+const EPS = 1e-8;
+const clamp = (x, end) => Math.max(0, Math.min(end, x));
+
+function inputs(x, z, radius) {
+  if (!(Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) <= 20000 && Math.abs(z) <= 20000 &&
+        Number.isFinite(radius) && radius >= 0 && radius <= 2.5)) {
+    throw new RangeError('expected planar metres within ±20 km and radius 0 to 2.5 m');
+  }
+}
+
+function contains(e, x, z) {
+  if (x < e.minX - EPS || x > e.maxX + EPS || z < e.minZ - EPS || z > e.maxZ + EPS) return false;
+  for (const f of e.faces) if ((x - f.a.x) * f.nx + (z - f.a.z) * f.nz < -EPS) return false;
+  return true;
+}
+
+function pose(r, e, d, out) {
+  const t = d / e.length, { a, b } = e;
+  out.id = r.id;
+  out.index = e.index;
+  out.s = e.s + d;
+  out.anchor = r.closed ? out.s : r.entry + (r.exit - r.entry) * (out.s / r.length);
+  out.x = a.x + (b.x - a.x) * t;
+  out.z = a.z + (b.z - a.z) * t;
+  out.tx = e.tx;
+  out.tz = e.tz;
+  out.nx = e.nx;
+  out.nz = e.nz;
+  out.halfWidth = a.w + (b.w - a.w) * t;
+  out.leftX = a.left.x + (b.left.x - a.left.x) * t;
+  out.leftZ = a.left.z + (b.left.z - a.left.z) * t;
+  out.rightX = a.right.x + (b.right.x - a.right.x) * t;
+  out.rightZ = a.right.z + (b.right.z - a.right.z) * t;
+  return out;
+}
+
+function along(e, x, z) {
+  return clamp((x - e.a.x) * e.tx + (z - e.a.z) * e.tz, e.length);
+}
+
+// First entry into the circular cap. Reject receding and tangent motion.
+function cap(p, x, z, dx, dz, speed2, radius) {
+  const u = x - p.x, v = z - p.z;
+  const dot = u * dx + v * dz;
+  if (dot >= 0) return Infinity;
+  const cross = u * dz - v * dx;
+  const disc = radius * radius * speed2 - cross * cross;
+  // Treat tangency within 1e-10 m as grazing, including roundoff at seams.
+  if (disc <= 2e-10 * radius * speed2) return Infinity;
+  return Math.max(0, (-dot - Math.sqrt(disc)) / speed2);
+}
+
+// Finite rail expanded by a disc = strip plus two circular caps.
+// The directed rail normal points into the road.
+function impact(w, x, z, dx, dz, speed2, radius) {
+  const vx = x - w.a.x, vz = z - w.a.z;
+  const speed = dx * w.nx + dz * w.nz;
+  const h = vx * w.nx + vz * w.nz;
+  let t = Infinity;
+  const sign = radius && h < 0 ? -1 : 1;
+  if (sign * speed < -1e-12 && sign * h >= radius - EPS && sign * (h + speed) <= radius) {
+    const u = Math.max(0, (sign * radius - h) / speed);
+    const d = (vx + u * dx) * w.tx + (vz + u * dz) * w.tz;
+    if (d >= -EPS && d <= w.length + EPS) t = u;
+  }
+  if (!radius) return t;
+  return Math.min(t, cap(w.a, x, z, dx, dz, speed2, radius), cap(w.b, x, z, dx, dz, speed2, radius));
+}
+
+export function createGeometry(definition) {
+  const { routes, cells, walls } = buildPlanar(definition);
+  const names = Object.freeze(Array.from(routes.values(), r => Object.freeze({
+    id: r.id, length: r.length, closed: r.closed, starts: Object.freeze(r.segments.map(e => e.s)),
+    entry: r.entry, exit: r.exit,
+  })));
+  for (const w of walls) {
+    Object.freeze(w.a);
+    Object.freeze(w.b);
+    Object.freeze(w);
+  }
+  Object.freeze(walls);
+
+  function sample(id, s, out = {}) {
+    const r = routes.get(id);
+    if (!r || !Number.isFinite(s)) throw new RangeError('expected a route ID and finite distance');
+    if (r.closed) {
+      s %= r.length;
+      if (s < 0) s += r.length;
+      if (s === r.length) s = 0;
+    } else s = clamp(s, r.length);
+    let lo = 0, hi = r.segments.length;
+    while (hi > lo + 1) {
+      const mid = (lo + hi) >> 1;
+      if (r.segments[mid].s > s) hi = mid;
+      else lo = mid;
+    }
+    const e = r.segments[lo];
+    return pose(r, e, s === r.length ? e.length : s - e.s, out);
+  }
+
+  function inside(x, z, id) {
+    for (const e of cells) if ((!id || id === e.id) && contains(e, x, z)) return e;
+    return null;
+  }
+
+  // Global recovery scans every segment. Continuous projection only considers
+  // the occupied cell and its neighbours, even on a folded-back route.
+  function project(x, z, cell, out) {
+    const local = cell && routes.get(cell.id);
+    let best = Infinity, selected, d;
+    const list = local ? local.segments : cells;
+    const n = list.length;
+    for (let i = local ? cell.index - 1 : 0; i < (local ? cell.index + 2 : n); i++) {
+      if (local && !local.closed && (i < 0 || i >= n)) continue;
+      const e = list[(i + n) % n];
+      const u = along(e, x, z);
+      const a = x - e.a.x - u * e.tx, b = z - e.a.z - u * e.tz;
+      const dist = a * a + b * b;
+      if (dist < best) {
+        best = dist;
+        selected = e;
+        d = u;
+      }
+    }
+    const r = routes.get(selected.id);
+    // Use the outgoing frame at a vertex, including main zero.
+    if (d >= selected.length - 1e-10 && (r.closed || selected.index + 1 < r.segments.length)) {
+      selected = r.segments[(selected.index + 1) % r.segments.length];
+      d = 0;
+    }
+    pose(r, selected, d, out);
+    out.px = x;
+    out.pz = z;
+    out.distance = Math.sqrt(best);
+    out.lateral = (x - out.x) * out.nx + (z - out.z) * out.nz;
+    out.margin = out.halfWidth - out.distance;
+    return out;
+  }
+
+  function nearest(x, z, out = {}) {
+    inputs(x, z, 0);
+    return project(x, z, null, out);
+  }
+
+  function acquire(x, z, out = {}) {
+    inputs(x, z, 0);
+    const cell = inside(x, z);
+    return cell ? project(x, z, cell, out) : null;
+  }
+
+  function clearance(x, z, radius, out) {
+    const onRoad = !!inside(x, z);
+    let best = Infinity, wall;
+    for (const e of walls) {
+      const u = along(e, x, z);
+      const cx = e.a.x + e.tx * u, cz = e.a.z + e.tz * u;
+      const d2 = (x - cx) ** 2 + (z - cz) ** 2;
+      if (d2 < best) {
+        best = d2;
+        wall = e;
+        out.cx = cx;
+        out.cz = cz;
+      }
+    }
+    const d = Math.sqrt(best) * (onRoad ? 1 : -1);
+    out.wall = wall;
+    out.inside = onRoad;
+    out.nx = Math.abs(d) > EPS ? (x - out.cx) / d : wall.nx;
+    out.nz = Math.abs(d) > EPS ? (z - out.cz) / d : wall.nz;
+    out.clearance = d - radius;
+    out.fits = out.clearance >= -EPS;
+    out.penetration = Math.max(0, -out.clearance);
+    return out;
+  }
+
+  function boundary(x, z, radius = 0, out = {}) {
+    inputs(x, z, radius);
+    clearance(x, z, radius, out);
+    out.x = x;
+    out.z = z;
+    out.corrected = false;
+    if (!out.fits) {
+      // Corners can have two active constraints. Recheck each proposed
+      // position and report failure explicitly if the budget runs out.
+      const scratch = {};
+      let a = x, b = z, c = out;
+      for (let i = 0; i < 12; i++) {
+        a += c.nx * (c.penetration + 1e-6);
+        b += c.nz * (c.penetration + 1e-6);
+        c = clearance(a, b, radius, scratch);
+        if (c.fits) {
+          out.x = a;
+          out.z = b;
+          out.corrected = true;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  function sweep(x, z, dx, dz, radius = 0, out = {}) {
+    inputs(x, z, radius);
+    if (!Number.isFinite(dx) || !Number.isFinite(dz) || dx * dx + dz * dz > 64) {
+      throw new RangeError('sweep displacement exceeds 8 m');
+    }
+    clearance(x, z, radius, out);
+    const speed2 = dx * dx + dz * dz;
+    out.invalidStart = !out.fits;
+    let first = out.invalidStart ? 0 : Infinity;
+    if (!out.invalidStart && speed2 > 0) {
+      for (const w of walls) {
+        first = Math.min(first, impact(w, x, z, dx, dz, speed2, radius));
+      }
+    }
+    out.hit = first <= 1;
+    out.time = Math.min(1, first);
+    out.x = x + dx * out.time;
+    out.z = z + dz * out.time;
+    if (out.time > 0 && speed2 > 0) clearance(out.x, out.z, radius, out);
+    return out;
+  }
+
+  function follow(previous, x, z, out = {}) {
+    const { id, px, pz } = previous;
+    inputs(x, z, 0);
+    inputs(px, pz, 0);
+    if (!routes.has(id) || !inside(px, pz, id) || Math.hypot(x - px, z - pz) > 1) return null;
+    const cell = inside(x, z, id) || inside(x, z);
+    if (!cell) return null;
+    // A change of occupied strip is legal only via a real opening. A straight
+    // step within one convex cell cannot cross an external wall.
+    if (!contains(cell, px, pz)) {
+      for (const w of walls) if (impact(w, px, pz, x - px, z - pz, 0, 0) < 1 - EPS) return null;
+    }
+    return project(x, z, cell, out);
+  }
+
+  return Object.freeze({ routes: names, walls, sample, nearest, acquire, follow, boundary, sweep });
+}
