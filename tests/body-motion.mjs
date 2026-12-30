@@ -95,3 +95,26 @@ const ceiling=w.sweep(0,-4,0,0,0,10,0);
 assert.equal(ceiling.feature,'underside');
 assert.equal(ceiling.region.deck,'upper');
 console.log('Sweeps, atomic turns, two laps',2*count,'segments',steps,'facet intervals',ties,'exact edge traces');
+
+const incline=straight();
+for (const k of incline.knots) {
+  k.point[1]=.1*(k.point[0]-180);
+  k.tangent[1]=.1*k.tangent[0];
+}
+const hill=createCollision(incline);
+const slope=hill.sweep(180,3,-5,yaw,0,-6,0);
+near(slope.time,(3-.206)/6);
+near(slope.nx,-.1/Math.sqrt(1.01));
+near(slope.ny,1/Math.sqrt(1.01));
+assert.equal(hill.overlap(180,.206,-5,yaw).status,'touch');
+near(hill.fit(180,0,-5,yaw,hill.road.column(180,-5).hits[0].owner).bottom,.14+.1*(2.06+1e-8));
+const opposed=createCollision(straight(),{halfWidth:4}).overlap(165,.2,-5,yaw);
+assert.equal(opposed.contacts,2);
+assert.equal(opposed.side,-1);
+assert.equal(sweep(165,.2,-2.04,yaw,0,0,.2).entering,true);
+assert.equal(sweep(165,.2,-2.04,yaw,0,0,-.2).entering,false);
+assert.equal(sweep(165,.2,-5,yaw,0,0,2.96-1e-9).status,'possible');
+assert.equal(sweep(165,.2,-5,yaw,0,0,2.96+1e-9).status,'hit');
+assert.equal(sweep(165,1.1,-5,yaw,0,0,-8).status,'clear');
+assert.equal(sweep(165,1.1-1e-6,-5,yaw,0,0,-8).status,'hit');
+console.log('Analytical incline, opposing rails and tolerance controls passed');

@@ -26,6 +26,7 @@ export function createCollision(data,options={}) {
   range(config.rail,.2,3);
   range(config.thickness,.05,5);
   const road = createDeckSurface(data);
+  const headroom=Math.min(...road.crossings.map(c=>c.headroom));
   const regions = new Array(road.cells).fill(null);
   for (const rule of road.crossings) {
     if (rule.thickness!==config.thickness || config.rail>rule.headroom) {
@@ -65,8 +66,9 @@ export function createCollision(data,options={}) {
     out.bottom=null;
     out.safe=out.time=1;
     out.initial=null;
+    out.entering=false;
     out.supportCells=0;
-    out.highest=null;
+    out.highest=out.lowest=null;
   }
   function inspect(out) {
     const ids=mesh.candidates(box,out);
@@ -87,6 +89,8 @@ export function createCollision(data,options={}) {
            status===out.status && p.id>out.id)))) continue;
       out.status=status;
       out.time=time;
+      out.entering=(status==='hit' || status==='touch') && result.exit>Math.max(0,result.entry) &&
+        !!(box.dx || box.dy || box.dz);
       contact(out,p,start);
     }
     return out;
@@ -116,7 +120,10 @@ export function createCollision(data,options={}) {
     reset(out);
     place(x,y,z,yaw);
     const failure=check(box,hit.cell,out);
-    if (failure || !(out.highest>=hit.y-1e-8 && out.highest<=hit.y+1.5)) {
+    // Even the lowest part of the clipped footprint must be able to
+    // reach this bottom without crossing a declared upper soffit.
+    if (failure || !(out.highest>=hit.y-1e-8 && out.highest<=hit.y+1.5 &&
+        out.highest+.14-out.lowest<=headroom)) {
       out.status=failure ?? 'unsupported';
       out.safe=0;
       return out;

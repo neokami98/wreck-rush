@@ -15,7 +15,7 @@ export function support(road,{points,shapes,stride}) {
   }
 
   // Sutherland-Hodgman in body coordinates, carrying physical elevation.
-  function highest({a,b,c:d}) {
+  function heights({a,b,c:d},out) {
     let p=first, q=second, n=9;
     p[0]=right(a); p[1]=forward(a); p[2]=a.y;
     p[3]=right(b); p[4]=forward(b); p[5]=b.y;
@@ -34,13 +34,14 @@ export function support(road,{points,shapes,stride}) {
         }
         prev=i; u=v;
       }
-      if (!m) return -Infinity;
+      if (!m) return;
       n=m;
       const tmp=p; p=q; q=tmp;
     }
-    let max=-Infinity;
-    for (let i=2; i<n; i+=3) max=Math.max(max,p[i]);
-    return max;
+    for (let i=2; i<n; i+=3) {
+      out.highest=Math.max(out.highest,p[i]);
+      out.lowest=Math.min(out.lowest,p[i]);
+    }
   }
 
   function row(i) {
@@ -48,11 +49,12 @@ export function support(road,{points,shapes,stride}) {
     for (let j=base; j<base+columns-1; j++) if (intersects(points[j],points[j+1])) return true;
     return false;
   }
-  return function check(box,start,out,heights=true) {
+  return function check(box,start,out,clip=true) {
     x=box.x; z=box.z; s=box.sin; c=box.cos;
     w=box.w+pad; l=box.l+pad;
     out.supportCells=0;
     out.highest=-Infinity;
+    out.lowest=Infinity;
     for (let dir=-1; dir<=1; dir+=2) {
       let i=start;
       if (dir===1) {
@@ -63,9 +65,7 @@ export function support(road,{points,shapes,stride}) {
         if (++out.supportCells>Math.min(cells,64)) return 'budget';
         const a=i*columns, b=(i+1)%cells*columns, j=columns-1;
         if (intersects(points[a],points[b]) || intersects(points[a+j],points[b+j])) return 'boundary';
-        if (heights) for (let k=i*stride; k<(i+1)*stride; k++) {
-          out.highest=Math.max(out.highest,highest(shapes[k]));
-        }
+        if (clip) for (let k=i*stride; k<(i+1)*stride; k++) heights(shapes[k],out);
         const next=(i+dir+cells)%cells;
         if (!row(dir<0 ? i : next)) break;
         i=next;
