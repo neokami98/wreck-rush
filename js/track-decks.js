@@ -2,6 +2,7 @@
 import { array, fields, buildGuide } from './maps/spatial.js';
 import { inspectProjection } from './maps/surface-topology.js';
 import { provePair } from './maps/deck-clearance.js';
+import { deckQueries } from './maps/deck-query.js';
 import { physicalSurface } from './track-surface.js';
 
 function declarations(data,n) {
@@ -59,11 +60,16 @@ export function createDeckSurface(data) {
       regions.fill(sign*(index+1),road.parameters.indexOf(start),road.parameters.indexOf(end));
     }
   }
-  inspectProjection(guide.sections,true,(i,j)=>{
+  const cells = inspectProjection(guide.sections,true,(i,j)=>{
     const region = regions[i];
     if (!region || region!==-regions[j]) throw new TypeError('undeclared overlap or touch '+i+' and '+j);
     if (++stats.cellPairs>2048) throw new TypeError('crossing cell budget exceeded');
     provePair(road,region>0 ? i : j,region>0 ? j : i,rules[Math.abs(region)-1],stats);
   });
-  return Object.freeze({...road,crossings:Object.freeze(rules.map(evidence)),stats:Object.freeze(stats)});
+  const boxes = cells.map(({minX,maxX,minZ,maxZ})=>({
+    minX:minX-1e-6,maxX:maxX+1e-6,minZ:minZ-1e-6,maxZ:maxZ+1e-6,
+  }));
+  const crossings = Object.freeze(rules.map(evidence));
+  return Object.freeze({...road,crossings,stats:Object.freeze(stats),
+    ...deckQueries(road,boxes,regions,crossings)});
 }
