@@ -63,6 +63,9 @@ console.log('4000 exhaustive nearest comparisons passed, seed 537');
 
 // Drive main and both alternatives in both directions, offset and oscillating
 // within the joined road. Reuse state in place and reproject at rest.
+const paths = new Map([['main', [...data.main.points, data.main.points[0]]],
+  ...data.branches.map(b => [b.id,b.points])]);
+let steps = 0;
 for (const r of [main,reed,cove]) for (const sign of [1,-1]) for (const offset of [-1,0,1]) {
   let state;
   const changes = [];
@@ -75,9 +78,16 @@ for (const r of [main,reed,cove]) for (const sign of [1,-1]) for (const offset o
     const z = p.z + (p.rightZ-p.z)*lateral/p.halfWidth;
     if (!state) state = g.nearest(x,z);
     const prev = state.id;
+    const fullScan = g.follow({id:prev,px:state.px,pz:state.pz},x,z);
     const hit = g.sweep(state.px,state.pz,x-state.px,z-state.pz,2.5);
     assert.ok(!hit.hit, [r.id,s,x,z,hit.clearance].join(' '));
     assert.equal(g.follow(state,x,z,state),state, r.id + ' ' + s);
+    assert.deepEqual(state,fullScan);
+    const pts = paths.get(state.id);
+    let best = Infinity;
+    for (let i = 1; i < pts.length; i++) best = Math.min(best,dist2(x,z,...pts[i-1],...pts[i]));
+    close(state.distance,Math.sqrt(best));
+    steps++;
     if (state.id !== prev) changes.push(state.id);
     assert.deepEqual(g.follow(state,x,z),state);
   }
@@ -100,6 +110,8 @@ assert.equal(g.acquire(125,5.9).id,'main');
 assert.equal(g.acquire(125,6.3),null);
 assert.equal(g.acquire(125,6.7).id,'reed');
 assert.equal(g.follow(car,125,5.9).id,'main');
+assert.deepEqual(g.follow({...car,index:8},125,5.9),g.follow(car,125,5.9));
+assert.equal(g.follow({...car,index:999},125,7),null);
 assert.equal(g.follow(other,125,9.5).id,'reed');
 assert.equal(g.follow(car,125,7),null);
 assert.equal(g.follow(car,125,5.99).id,'main');
@@ -108,7 +120,7 @@ assert.equal(g.follow(car,125,6.2),null);
 assert.equal(g.follow(car,250,0),null);
 assert.equal(g.nearest(250,0).id,'main');
 assert.equal(g.follow(g.nearest(100,-20),100,-19.5),null);
-console.log('Bidirectional joined paths, lateral sweeps, stops, parallel gap and independent driving states passed');
+console.log(steps, 'bidirectional steps vs exhaustive route distance, lateral sweeps, stops, gap and independent states passed');
 
 for (const sign of [1,-1]) {
   const out = g.boundary(140,sign*5,2.5);
@@ -236,6 +248,32 @@ reject((d,b)=>b.points.splice(2,0,[160,9]),/overlaps/);
 reject((d,b)=>b.points.splice(2,0,[160,-5]),/overlaps/);
 reject(d=>d.branches[1].points[2]=[160,139],/overlaps/);
 assert.throws(()=>createGeometry(ring(12,5)),/offset/);
+const star = ring(13,80);
+star.main.points = star.main.points.map((_,i,pts)=>pts[2*i%13]);
+assert.throws(()=>createGeometry(star),/overlaps/);
+const tight = createGeometry(ring(12,10));
+for (const s of tight.routes[0].starts) {
+  const p = tight.sample('main',s);
+  const h = tight.sweep(p.x,p.z,7.9*p.nx,7.9*p.nz,2.5);
+  assert.ok(h.hit && !h.invalidStart);
+  close(h.clearance,0);
+  const q = tight.sample('main',s+.7);
+  assert.ok(!tight.sweep(p.x,p.z,q.x-p.x,q.z-p.z,2.5).hit);
+}
+assert.equal(createGeometry(ring()).routes[0].starts.length,512);
+const many = fixture();
+// Leave the main attachment cells long and split the distant straights.
+// The combined limit is reached even with legal individual array sizes.
+const long = ring(512,600).main.points;
+many.main.points = [[0,0],[160,0],[320,0],[350,30],[350,780],[320,810],[160,810],[0,810],[-30,780],[-30,30]];
+for (const i of [8,3]) {
+  const [x,z] = many.main.points[i];
+  many.main.points.splice(i+1,0,...Array.from({length:249},(_,j)=>[x,z+(i===3?3:-3)*(j+1)]));
+}
+many.main.halfWidth = 4.5;
+many.branches[0].points.splice(2,0,[120,10.6],[160,10.6],[200,10.6]);
+many.branches[1] = { id:'extra', entry:600, exit:800, points:long, halfWidth:5 };
+assert.throws(()=>createGeometry(many),/1024 segments/);
 assert.throws(()=>createGeometry(ring(512,4000)),/20 km/);
 const separate = createGeometry(data);
 data.main.points[1][0] = 1;

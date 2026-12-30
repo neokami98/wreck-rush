@@ -23,8 +23,8 @@ function pose(r, e, d, out) {
   out.index = e.index;
   out.s = e.s + d;
   out.anchor = r.closed ? out.s : r.entry + (r.exit - r.entry) * (out.s / r.length);
-  out.x = a.x + (b.x - a.x) * t;
-  out.z = a.z + (b.z - a.z) * t;
+  out.x = t === 1 ? b.x : a.x + (b.x - a.x) * t;
+  out.z = t === 1 ? b.z : a.z + (b.z - a.z) * t;
   out.tx = e.tx;
   out.tz = e.tz;
   out.nx = e.nx;
@@ -119,7 +119,7 @@ export function createGeometry(definition) {
       const u = along(e, x, z);
       const a = x - e.a.x - u * e.tx, b = z - e.a.z - u * e.tz;
       const dist = a * a + b * b;
-      if (dist < best) {
+      if (dist < best - 1e-18) {
         best = dist;
         selected = e;
         d = u;
@@ -225,10 +225,26 @@ export function createGeometry(definition) {
   }
 
   function follow(previous, x, z, out = {}) {
-    const { id, px, pz } = previous;
+    const { id, px, pz, index } = previous;
     inputs(x, z, 0);
     inputs(px, pz, 0);
-    if (!routes.has(id) || !inside(px, pz, id) || Math.hypot(x - px, z - pz) > 1) return null;
+    const route = routes.get(id);
+    if (!route || Math.hypot(x - px, z - pz) > 1) return null;
+    // A previous projection is a hint only. Validate both positions against
+    // the actual convex cell before skipping the two occupancy scans.
+    const list = route.segments;
+    if (Number.isInteger(index) && index >= 0 && index < list.length) {
+      // Near a mitre the projected segment can differ from the occupied
+      // cell. Try its neighbours too, wrapping only on the closed route.
+      for (let k = 0; k < 3; k++) {
+        const i = index + (k === 2 ? -1 : k);
+        const hint = list[route.closed ? (i + list.length) % list.length : i];
+        if (hint && contains(hint, px, pz) && contains(hint, x, z)) {
+          return project(x, z, hint, out);
+        }
+      }
+    }
+    if (!inside(px, pz, id)) return null;
     const cell = inside(x, z, id) || inside(x, z);
     if (!cell) return null;
     // A change of occupied strip is legal only via a real opening. A straight

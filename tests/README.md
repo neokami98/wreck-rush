@@ -10,10 +10,17 @@ node tests/combat.mjs
 node tests/ai.mjs
 node tests/performance.mjs
 node tests/track-definitions.mjs
+node tests/track-geometry.mjs
 git diff --check
 ```
 
-In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator and circuit compatibility. Browser boot exercises the remaining production imports.
+In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility and isolated planar geometry. Browser boot exercises the remaining production imports.
+
+## A2 planar queries
+
+Run `node tests/track-geometry.mjs` for seeded segment and swept-distance references, route continuity, joined rails, footprint, correction and rejection cases. See [schema 2 limits](../docs/tracks.md). Fixtures are test-only. Run `node --expose-gc tests/geometry-bench.mjs` separately on an idle machine. The benchmark prints segment and wall counts, measured calls and min/median/p95/max batch means after five warmups. Retained heap estimates use 16 live builds after explicit GC. The checksum makes the workload observable. No timing threshold.
+
+For paired Chrome reproduction use the archived A1 `374fca7` with its own harness then the candidate, High/Low, followed by candidate then A1 with QUALITY=low and WINDOWS=low,high. Run solo 25 and mixed 30 separately per build as below. Keep full Medium and mixed FINISH, controls, track, online and feedback outside those comparisons.
 
 ## A1 circuit compatibility
 
