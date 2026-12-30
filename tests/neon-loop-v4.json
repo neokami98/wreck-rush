@@ -1,0 +1,36 @@
+{
+  "definition": "033c8754c79a02241942b2d2569dded057f0ad585887ec7d6b7d44115d1d1130",
+  "key": "wr_best_lap_neon-loop_v4",
+  "main": {
+    "count": 1428,
+    "length": 2141.560517525085,
+    "spacing": 1.4996922391632246,
+    "halfWidth": 9.1,
+    "samples": "7a809fe782fbc80dd98414e4201503a17f101d161ba1e4fb0a99941c5f7990fb"
+  },
+  "shortcut": {
+    "count": 231,
+    "length": 345.36877319092383,
+    "spacing": 1.501603361699669,
+    "halfWidth": 5.7,
+    "samples": "13f2a9152a1c55ced0517c9303813303bb04a86ab119a403cdeacc0743fa3dbc"
+  },
+  "span": [
+    1522.790812194628,
+    1966.7938273453883
+  ],
+  "bounds": {
+    "minX": -398.0887296636418,
+    "maxX": 399.1438068122684,
+    "minZ": -282.06807496965797,
+    "maxZ": 140.02927610202678
+  },
+  "laps": 3,
+  "checkpoints": 28,
+  "pickups": 39,
+  "grid": "21f4ef1c27ec914fec4400b65ec5abed11b36479f8d3c51dafdf7b7f0ad0b0ec",
+  "lines": "8eb8dd95d117a39b4277dede6f0d1bf80cd3e9c1955d59df0ccd70fc5a73eff1",
+  "items": "153d74eeaf5eba63d154c671b99c6e640489cede3de15bdd9eeade1ad9e892e2",
+  "projections": "5ca7d94651b0d41d182f3e19c89e3bb5357f2635af1a92354155948331f5783d",
+  "wrap": "85a38334251cf0ab7785e67e7a8edb76c77ef23c248886fc9e6dd2a9efadd518"
+}
