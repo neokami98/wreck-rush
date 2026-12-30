@@ -94,6 +94,7 @@ Forgiving grip, easy and satisfying drifts, no spin-outs. Cameras widen their vi
 - Synth levels and BPM live in `CONFIG.audio`.
 
 ## Race
+- Internal v0.7.0-A1 uses the [schema 1 circuit contract](docs/tracks.md). Boot resolves Neon Loop through `js/maps/registry.js` once and shares that Track across modes. Keep record version 4, the public v0.6.5 label and the single default circuit. Test fixtures stay private. Geometry, selection and multiplayer map agreement are later work requiring separate approval.
 - 3 laps on the current racing circuit. The historical 52–56 s clean-lap target predates the v0.6.1 speed adjustment; the measured non-drifting centreline simulation at 36 m/s is 62.22 s main, 59.48 s shortcut (2.72 s saved). Actual human drift/boost lap times and the later harder track's target remain to be playtested. The current car model has four human colour choices; competitive AI is now in V1.
 - Track (`js/maps/neon-loop.js`, trackVersion 4): closed loop, 2141.6 m main loop, half-width 9.1 m (wide enough for 4 cars side by side), varied corners worth drifting, a chicane and one shortcut. The shortcut is 345.4 m, half-width 5.7 m, leaves the main road at s≈1523 m and rejoins at s≈1967 m (444 m main span) with about 40 m minimum centreline radius. Track version was bumped to 4 for the v0.6.1 36 m/s top speed so old best laps reset.
 - Shortcut rules: wider and gentler entry/exit so a new player can take it at speed without braking; a clean run still saves time at 36 m/s, a scraping run saves little or nothing (loses time). A warning sign sits at least 3 s before the turn at top speed (138 m ≈ 3.83 s at 36 m/s), glowing amber arrows lead into it on the road from 120 m before the fork (≈ 3.33 s), and a lit gate marks the entrance. Keep the split/join free of hard-edged patches and keep arches clear of the mouths. Tune by simulation, not guesswork.
@@ -182,7 +183,7 @@ A functional prototype, passing automated tests or polished screenshots are not 
 4. v0.6.3 combat and racing refinement covers all eight items, vehicle and camera response, original sound, recovery and performance per [combat plan](docs/powerups.md). Check impact satisfaction and competitive recovery on phones before balancing the harder track.
 5. v0.6.4 — Performance and multiplayer reliability foundation. Validate direct connections, interruption handling, frame tails, monitor and repeatable QA.
 6. v0.6.5 — Premium combat and HUD refinement. See [technical evidence and pending playtests](docs/reports/v0.6.5-codex.md).
-7. v0.7.0-A — Track architecture upgrade.
+7. v0.7.0-A — Track architecture upgrade. A1 covers definition, registry and compatibility only. A2 and later stages remain planned.
 8. v0.7.0-B — Advanced original racing circuit. Recheck handling, AI, combat, four-human racing and performance.
 9. Arena battle mode is mandatory. Approve its detailed design and validate separately before graphics transformation.
 10. Full premium graphics transformation across racing and arena. All ten objectives in Style remain required, with evidence-based quality settings.

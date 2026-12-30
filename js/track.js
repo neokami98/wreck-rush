@@ -89,6 +89,12 @@ function resamplePath(dense, closed, spacingTarget) {
   const count = closed
     ? Math.max(16, Math.round(total / spacingTarget))
     : Math.max(2, Math.round(total / spacingTarget) + 1);
+  // The actual arc length is only known here. Bound allocations before creating
+  // the route buffers, even for finite but impractically small sampleSpacing.
+  if (!(total > 0 && total <= 100000 && count <= 65536)) {
+    throw new RangeError((closed ? 'track' : 'track.shortcut') +
+      ': check controlPoints and sampleSpacing (max 100 km and 65536 samples per route)');
+  }
   const spacing = closed ? total / count : total / (count - 1);
   const x = new Float64Array(count);
   const z = new Float64Array(count);

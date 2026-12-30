@@ -1,8 +1,7 @@
 // Wreck Rush — bootstrap, game states and the fixed-step loop.
 
 import { CONFIG, VERSION, RACER_IDS } from './config.js';
-import MAP from './maps/neon-loop.js';
-import { Track } from './track.js';
+import { loadDefaultTrack } from './maps/registry.js';
 import { Car } from './car.js';
 import { Combat } from './powerups.js';
 import { RaceMode } from './modes/race.js';
@@ -91,7 +90,7 @@ function readVolume(key, legacyKey, fallback) {
 }
 
 function boot() {
-  const track = new Track(MAP.track);
+  const { definition, track } = loadDefaultTrack();
   const car = new Car();
   const testMode = new URLSearchParams(location.search).get('testmode') === '1';
   const combat = new Combat(track);
@@ -175,7 +174,7 @@ function boot() {
   const monitor = new PerformanceMonitor(renderer);
 
   // ---- persistent bits
-  const bestLapKey = CONFIG.storage.bestLapPrefix + MAP.id + '_v' + MAP.trackVersion;
+  const bestLapKey = CONFIG.storage.bestLapPrefix + definition.id + '_v' + definition.trackVersion;
   let colour = readIndex(CONFIG.storage.carColorKey, CONFIG.carColors.length);
   const race = new RaceMode(track, { bestLap: readNumber(bestLapKey) });
 

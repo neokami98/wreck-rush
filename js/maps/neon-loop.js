@@ -1,7 +1,11 @@
 // Wreck Rush — map data: "Neon Loop".
 // Change trackVersion whenever the layout changes so saved best laps do not carry over.
 
-const NEON_LOOP = {
+import { freezeDefinition } from './definition.js';
+
+const NEON_LOOP = freezeDefinition({
+  schemaVersion: 1,
+  layout: 'circuit',
   id: 'neon-loop',
   name: 'Neon Loop',
   trackVersion: 4,
@@ -71,7 +75,7 @@ const NEON_LOOP = {
       halfWidth: 5.7,          // 11.4 m wide, still narrower than the main road
     },
   },
-};
+});
 
 export default NEON_LOOP;
 export { NEON_LOOP };
