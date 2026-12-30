@@ -118,3 +118,22 @@ assert.equal(sweep(165,.2,-5,yaw,0,0,2.96+1e-9).status,'hit');
 assert.equal(sweep(165,1.1,-5,yaw,0,0,-8).status,'clear');
 assert.equal(sweep(165,1.1-1e-6,-5,yaw,0,0,-8).status,'hit');
 console.log('Analytical incline, opposing rails and tolerance controls passed');
+
+for (const tiny of [Number.MIN_VALUE,1e-320,1e-20]) {
+  for (const sign of [-1,1]) {
+    const m=sweep(165,.2,-2.040000001,yaw,0,0,tiny*sign);
+    assert.equal(m.status,'touch');
+    assert.equal(m.safe,0);
+    assert.equal(m.entering,false);
+  }
+}
+const tall=createCollision(eight(),{height:9.2});
+const lower=tall.road.acquire(0,0,-5,.01).hit.owner;
+const embedded=tall.move(0,-5,0,0,lower,1,0,0);
+assert.equal(embedded.owner,lower);
+assert.equal(embedded.status,'overlap');
+assert.equal(embedded.initial,'overlap');
+assert.equal(embedded.region.deck,'upper');
+assert.equal(embedded.time,0);
+assert.equal(embedded.safe,0);
+console.log('Subnormal displacements and embedded move diagnostics passed');

@@ -7,7 +7,9 @@ function units(x) {
 function side(a,b,p) {
   if (a===p || b===p || (p.x===a.x && p.z===a.z) || (p.x===b.x && p.z===b.z)) return 0;
   const u=(b.z-a.z)*(p.x-a.x), v=(b.x-a.x)*(p.z-a.z);
-  if (Math.abs(u-v)>8*Number.EPSILON*(Math.abs(u)+Math.abs(v))) return u-v;
+  // These determinants also form ratios for station and height. A
+  // reliable sign alone can leave too few bits for a shallow crossing.
+  if (Math.abs(u-v)>1e-5*(Math.abs(u)+Math.abs(v))) return u-v;
   const n=(units(b.z)-units(a.z))*(units(p.x)-units(a.x))-
     (units(b.x)-units(a.x))*(units(p.z)-units(a.z));
   if (!n) return 0;

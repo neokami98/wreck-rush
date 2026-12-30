@@ -98,10 +98,11 @@ export function separator() {
       if (hi<0 || lo>0) result.exit=-Infinity;
       return true;
     }
+    // Pad before division. For a subnormal projected displacement, an
+    // unpadded time and a separately scaled margin can both overflow.
     const entry=(v>0 ? lo : hi)/v, exit=(v>0 ? hi : lo)/v;
-    const margin=PAD/Math.abs(v);
-    result.lower=Math.max(result.lower,entry-margin);
-    result.upper=Math.min(result.upper,exit+margin);
+    result.lower=Math.max(result.lower,(v>0 ? lo-PAD : hi+PAD)/v);
+    result.upper=Math.min(result.upper,(v>0 ? hi+PAD : lo-PAD)/v);
     if (result.lower>result.upper) return false;
     result.exit=Math.min(result.exit,exit);
     if (entry>result.entry) {

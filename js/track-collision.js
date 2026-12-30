@@ -89,7 +89,8 @@ export function createCollision(data,options={}) {
            status===out.status && p.id>out.id)))) continue;
       out.status=status;
       out.time=time;
-      out.entering=(status==='hit' || status==='touch') && result.exit>Math.max(0,result.entry) &&
+      out.entering=(status==='hit' || status==='touch') && result.entry<=1 &&
+        result.exit>Math.max(0,result.entry) &&
         !!(box.dx || box.dy || box.dz);
       contact(out,p,start);
     }
@@ -162,11 +163,12 @@ export function createCollision(data,options={}) {
     // Both endpoint identities and heights were established by the walk.
     placement(x,path.startY,z,yaw,owner.cell,from);
     if (from.status!=='clear') {
-      out.status=from.status;
+      Object.assign(out,from);
+      out.time=out.safe=0;
       return out;
     }
     placement(toX,path.y,toZ,toYaw,path.owner.cell,to);
-    if (to.bottom===null) {
+    if (to.bottom===null || to.status==='budget') {
       out.status=to.status;
       return out;
     }

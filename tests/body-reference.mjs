@@ -205,3 +205,30 @@ for (let i=0; i<400; i++) {
 }
 assert(trueBlock && conservative && accepted);
 console.log('Yaw true blocked, conservative rejections, accepted',trueBlock,conservative,accepted);
+
+// Near-collinear diagonal crossings still need accurate interval lengths.
+// Integer line intersections in a common 2^-100 metre unit on this fixture.
+const shallow=createCollision(eight()), road=shallow.road;
+const exact=v=>BigInt(v*2**100);
+const diff=(p,q)=>[exact(p.x)-exact(q.x),exact(p.z)-exact(q.z)];
+const cross=([x,z],[u,v])=>x*v-z*u;
+let shallowCount=0, maxFraction=0, maxHeight=0;
+for (let i=0; i<road.triangleCount; i+=2) {
+  const f=road.triangle(i), a=road.vertex(f.a), b=road.vertex(f.c);
+  const point=(t,offset)=>({x:a.x+t*(b.x-a.x)+offset,y:a.y+t*(b.y-a.y),z:a.z+t*(b.z-a.z)});
+  const p=point(.2,1e-13), q=point(.8,-1e-13);
+  const ab=diff(b,a), pq=diff(q,p), pa=diff(a,p), denominator=cross(pq,ab);
+  if (!denominator) continue;
+  const t=Number(cross(pa,ab))/Number(denominator);
+  if (!(t>0 && t<1)) continue;
+  const y=a.y+(b.y-a.y)*Number(cross(pa,pq))/Number(denominator);
+  const token=road.acquire(p.x,p.z,p.y,1e-8).hit.owner;
+  const path=shallow.trace(p.x,p.y,p.z,token,q.x,q.z);
+  assert.equal(path.status,'clear');
+  assert.equal(path.count,2);
+  maxFraction=Math.max(maxFraction,Math.abs(path.steps[0].t-t));
+  maxHeight=Math.max(maxHeight,Math.abs(path.steps[0].y-y));
+  shallowCount++;
+}
+assert(shallowCount>3500 && maxFraction<1e-9 && maxHeight<1e-9);
+console.log('Shallow crossings, maximum t and height errors',shallowCount,maxFraction,maxHeight);
