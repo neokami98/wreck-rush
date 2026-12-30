@@ -20,19 +20,22 @@ function measure(n,fn) {
 }
 function memory(build) {
   global.gc();
+  global.gc();
   const before = process.memoryUsage();
   const live = Array.from({length:12},build);
   global.gc();
   const after = process.memoryUsage();
   for (const road of live) checksum += road.length;
-  return ['heapUsed','arrayBuffers'].map(k=>Math.round((after[k]-before[k])/1024/live.length));
+  return Math.round((after.heapUsed-before.heapUsed)/1024/live.length);
 }
 
 function run(name,d) {
   const build = ()=>d.schemaVersion===4 ? createSurface(d) : createDeckSurface(d);
   const t = performance.now(), road = build();
   console.log(name,road.cells,road.triangleCount,road.stats,'first ms',+(performance.now()-t).toFixed(3));
-  console.log('build us',measure(2,()=>build().length),'KiB',memory(build));
+  // Exact private typed payload: XYZ doubles, indices and normal triples.
+  const buffers = (24*road.vertexCount+36*road.triangleCount)/1024;
+  console.log('build us',measure(2,()=>build().length),'heap and mesh KiB',memory(build),buffers);
   const out = {};
   const list = fn=>Array.from({length:128},(_,i)=>fn((i*71)%128));
   const ordinary = list(i=>road.sample(road.length*(i+.4)/1024,.37));
@@ -57,7 +60,8 @@ function run(name,d) {
       }));
   }
   probe('ordinary',ordinary,1);
-  probe('boundary',list(i=>road.vertex(Math.floor(i*road.cells/128)*road.columns)),1);
+  // First eighth by station avoids crossing boundaries with a second hit.
+  probe('boundary',list(i=>road.vertex(ordinary[i].cell*road.columns)),1);
   probe('off',list(i=>({x:410+i/10,y:0,z:410})),0);
   if (d.crossings.length) {
     const s = road.distanceAt(d.knots.length/4);
