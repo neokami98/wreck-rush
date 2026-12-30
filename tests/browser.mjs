@@ -95,6 +95,14 @@ async function pair(ai) {
     throw e;
   });
   assert(!g.url().includes('room='));
+  for (const page of [h, g]) {
+    assert.deepEqual(await page.evaluate(async () => {
+      const { default: map } = await import('./js/maps/neon-loop.js');
+      const { track, session, race, combat } = __wrDebug;
+      return [map.id, map.trackVersion, track.cfg === map.track,
+        session.track === track && race.track === track && combat.track === track];
+    }), ['neon-loop', 4, true, true]);
+  }
   if (ai) await h.selectOption('#lobby-ai', 'hard');
   await g.click('#lobby-ready-btn');
   await h.waitForFunction(() => __wrDebug.session._canStart());
@@ -216,7 +224,8 @@ async function profile() {
   const pages = mixed ? await pair(true) : [await client(stress ? 'testmode=1' : '')];
   const h = pages[0];
   const each = fn => Promise.all(pages.map(fn));
-  if (!mixed) await h.selectOption('#solo-ai', 'hard');
+  if (!mixed && process.env.DEFAULT_AI) assert.equal(await h.inputValue('#solo-ai'), 'medium');
+  else if (!mixed) await h.selectOption('#solo-ai', 'hard');
   if (process.env.MONITOR && !mixed) await enable(h);
   await h.click(mixed ? '#lobby-start-btn' : stress ? '#start-btn' : '#compete-btn');
   if (process.env.FINISH) {
@@ -770,6 +779,64 @@ function crowdedMap() {
   }
 }
 
+async function trackQA() {
+  const p = await client('map=unavailable');
+  await p.evaluate(() => localStorage.setItem('wr_best_lap_neon-loop_v4', '61.25'));
+  await p.reload();
+  await p.waitForFunction(() => window.__wrDebug);
+  assert.equal(await p.evaluate(() => __wrDebug.race.bestLap), 61.25);
+  await p.click('#start-btn');
+  // Position once before the fork. Steer the real fixed-step car from there,
+  // targeting the shortcut centreline just like the Node pursuit fixture.
+  await p.evaluate(async () => {
+    const { sampleBranch } = await import('./js/powerups.js');
+    const { track, car, race } = __wrDebug;
+    const sc = track.shortcut, start = track.sampleAt(sc.sFrom - 65, {});
+    Object.assign(car, { x: start.x, z: start.z, yaw: start.yaw });
+    car._settle(track);
+    race.started = true;
+    race.nextCp = Math.floor(car.s * track.checkpointCount / track.length) + 1;
+    const step = car.step.bind(car), target = {};
+    window.crossing = { entry: race.nextCp, inside: 0, walls: 0 };
+    car.step = (...args) => {
+      const offset = car.s - sc.sFrom;
+      const d = 20 + (offset < 0 ? offset : offset * sc.length / (sc.sTo - sc.sFrom));
+      if (d < 0) track.sampleAt(car.s + 20, target);
+      else if (d < sc.length) sampleBranch(sc, d, target);
+      else track.sampleAt(sc.sTo + d - sc.length, target);
+      const a = car.yaw - Math.atan2(target.x - car.x, target.z - car.z);
+      args[1].steer = Math.max(-1, Math.min(1, 3 * Math.atan2(Math.sin(a), Math.cos(a))));
+      step(...args);
+      if (car.proj.shortcut) crossing.inside++;
+      if (car.wallContact) crossing.walls++;
+    };
+  });
+  await p.waitForFunction(() => __wrDebug.car.s > __wrDebug.track.shortcut.sTo + 35);
+  const result = await p.evaluate(() => ({ ...crossing, exit: __wrDebug.race.nextCp,
+    onMain: !__wrDebug.car.proj.shortcut }));
+  console.log('shortcut', result);
+  assert(result.onMain && result.inside > 0 && !result.walls && result.entry === 20 && result.exit === 27);
+  assert.deepEqual(errors, []);
+
+  // Each intentionally broken response should log exactly the caught boot error.
+  for (const [body, field] of [['export default null', 'map: expected a plain object'],
+    [(await readFile('js/maps/neon-loop.js', 'utf8')).replace('halfWidth: 9.1', 'halfWidth: 0'),
+      'track.halfWidth']]) {
+    const url = base + 'js/maps/neon-loop.js';
+    await p.route(url, r => r.fulfill({ body, contentType: 'application/javascript' }));
+    await p.reload();
+    await p.waitForSelector('#error-box:not(.hidden)');
+    assert((await p.innerText('#error-text')).includes(field));
+    assert.equal(await p.evaluate(() => !!(window.__wrDebug || window.__wrBooted)), false);
+    assert.equal(await p.evaluate(() => localStorage.getItem('wr_best_lap_neon-loop_v4')), '61.25');
+    assert.equal(errors.length, 1);
+    assert(errors[0].includes('[Wreck Rush] boot failed') && errors[0].includes(field));
+    errors.pop();
+    await p.unroute(url);
+  }
+  console.log('Missing and invalid definitions stopped boot, preserved record and showed errors');
+}
+
 async function controlsQA() {
   const p = await client('testmode=1');
   const read = fn => p.evaluate(fn);
@@ -890,6 +957,7 @@ async function controlsQA() {
   await toggleScreen(p,'#screen-mode',false);
   const best = await read(()=>__wrDebug.race.bestLap);
   assert(best>0);
+  assert.equal(await read(()=>Number(localStorage.getItem('wr_best_lap_neon-loop_v4'))),best);
   await p.click('#perf-open');
   await shot(p,'summary');
   console.log('record',best,await p.innerText('#perf-data'));
@@ -904,6 +972,7 @@ try {
   else if (mode === 'layout') await layoutQA();
   else if (mode === 'online') await onlineQA();
   else if (mode === 'controls') await controlsQA();
+  else if (mode === 'track') await trackQA();
   else await profile();
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

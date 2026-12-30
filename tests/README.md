@@ -9,10 +9,19 @@ node tests/join-retry.mjs
 node tests/combat.mjs
 node tests/ai.mjs
 node tests/performance.mjs
+node tests/track-definitions.mjs
 git diff --check
 ```
 
-In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, and the diagnostic accumulator. Browser boot exercises the remaining production imports.
+In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator and circuit compatibility. Browser boot exercises the remaining production imports.
+
+## A1 circuit compatibility
+
+Run `node tests/track-definitions.mjs` against the checked-in v4 oracle. It covers direct and registry construction, two isolated test maps, rejected data and registry independence. To reproduce the oracle, export commit `b6d2e30ddf00d70c343f221aef39859a6f1dc474` with git archive to a clean temporary directory. Copy only `tests/track-baseline.mjs` there under tests and run `node tests/track-baseline.mjs` in that export. Compare its output to `tests/neon-loop-v4.json`. Never regenerate expected results from a changed solver. Original definition fields and scalar outputs compare exactly on Node 24. Bulk numeric outputs are rounded to millionths before hashing to keep the fixture small and ignore insignificant floating point noise. A changed bucket fails even when the two values straddle a rounding boundary.
+
+With the Chrome setup below, run `node tests/browser.mjs track`. It seeds an existing v4 record, checks a map query has no effect, places the Time Trial car before the fork and steers through the shortcut with real fixed-step physics. Two intercepted broken module responses must each produce one specific caught boot error, show the error panel and preserve the record. All other errors fail. Controls also checks the exact record key. Two-client tests check that each client uses the Neon Loop configuration and shares its track with combat, race and session.
+
+For default Medium completion set DEFAULT_AI=1, FINISH=1, MONITOR=1, REPEAT=1 and WINDOWS=high,low for `node tests/browser.mjs solo 25`. Clear the overrides afterwards. Use the normal seeded Hard run for matched measurements.
 
 ## Chrome
 
