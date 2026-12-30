@@ -86,6 +86,7 @@ for (const [key, value] of [
   ['sampleSpacing', -1], ['sampleSpacing', 1e-12], ['sampleSpacing', .001], ['sampleSpacing', NaN],
   ['gridBack', 0], ['gridBack', baseline.main.length], ['gridBack', Infinity],
   ['laps', 0], ['laps', 1.2], ['checkpoints', 1], ['checkpoints', Number.MAX_VALUE],
+  ['laps', 101], ['checkpoints', 1025], ['pickups', Array(257)],
   ['pickupSpacing', 9.2], ['pickupSpacing', undefined], ['shortcutPickupSpacing', -1],
   ['shortcut', {}], ['pickups', null],
   ['widths', []], ['banking', 1], ['routes', []], ['height', 1],

@@ -72,16 +72,16 @@ export function validateDefinition(map) {
   positive(t.sampleSpacing, 'track.sampleSpacing');
   positive(t.halfWidth, 'track.halfWidth');
   positive(t.gridBack, 'track.gridBack');
-  check(Number.isSafeInteger(t.laps) && t.laps >= 1, 'track.laps', 'expected a positive integer');
-  check(Number.isSafeInteger(t.checkpoints) && t.checkpoints >= 2,
-    'track.checkpoints', 'need at least one intermediate checkpoint and the finish');
+  check(Number.isInteger(t.laps) && t.laps >= 1 && t.laps <= 100, 'track.laps', 'expected 1 to 100 laps');
+  check(Number.isInteger(t.checkpoints) && t.checkpoints >= 2 && t.checkpoints <= 1024,
+    'track.checkpoints', 'expected 2 to 1024 checkpoints including the finish');
   if (t.shortcut != null) {
     fields(t.shortcut, 'track.shortcut', ['controlPoints', 'halfWidth']);
     pathPoints(t.shortcut.controlPoints, 'track.shortcut.controlPoints', false);
     if (t.shortcut.halfWidth != null) positive(t.shortcut.halfWidth, 'track.shortcut.halfWidth');
   }
 
-  check(Array.isArray(t.pickups), 'track.pickups', 'expected an array of rows');
+  check(Array.isArray(t.pickups) && t.pickups.length <= 256, 'track.pickups', 'expected at most 256 rows');
   const required = new Set();
   for (const [i, row] of t.pickups.entries()) {
     const field = 'track.pickups[' + i + ']';
