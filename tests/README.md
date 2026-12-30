@@ -16,14 +16,23 @@ node tests/track-junctions.mjs
 node tests/track-surface.mjs
 node tests/surface-validity.mjs
 node tests/surface-reference.mjs
+node tests/deck-validity.mjs
+node tests/deck-query.mjs
+node tests/deck-reference.mjs
 git diff --check
 ```
 
 In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility, isolated planar geometry and isolated spatial surfaces. Browser boot exercises the remaining production imports.
 
+## A2C.2A declared crossings
+
+Run the full sequence above (53 syntax checks and 15 suites). The last three test [schema 5](../docs/tracks.md#a2c2a-declared-crossings) directly. deck-validity covers strict parity, threshold, stacked and conflicting regions, folds, contacts and budgets. deck-query checks tokens, wrap, incident faces, exact edges and complete traversals. deck-reference uses seed 27183, convex clipping, affine heights, exhaustive cell pairs, independent normals, reconstructed stations and exhaustive columns. Fixtures are technical inputs only.
+
+Run `node --expose-gc tests/deck-bench.mjs` separately, with no browser load. Five warmups then 21 batches of two builds, 4096 samples, 2048 column or acquisition calls or one rejected build. Times are median/p95/max batch means in µs. Approximate retained heap uses 12 live copies after GC. Mesh payload is calculated separately. Use the legacy smoke below including resume, then online and stress 20 with WINDOWS=high,low per Chrome instructions.
+
 ## A2C.1 spatial surfaces
 
-Run the full sequence above (45 syntax checks, 12 suites). The final three suites cover [schema 4](../docs/tracks.md#a2c1-spatial-surfaces) without a server. Inputs in surface-fixture.mjs are test data only.
+At A2C.1 the sequence through surface-reference had 45 syntax checks and 12 suites. The three surface suites cover [schema 4](../docs/tracks.md#a2c1-spatial-surfaces) without a server. Inputs in surface-fixture.mjs are test data only.
 
 - track-surface tests constant slopes and banks, closure, API boundaries, output reuse and winding.
 - surface-validity tests schema isolation, invalid geometry, budgets and projection against exhaustive interval projections (seed 4613).
