@@ -148,12 +148,67 @@ export function createCollision(data,options={}) {
   // Atomic segment. Trace supplies the continuous ground path, fitted
   // endpoints define a linear bottom path. Do not integrate a partial stop.
   const from={}, to={}, footprint={};
+  const diameter=2*Math.hypot(w,l);
+
+  // Depth-first, left first. Each failed parent is replaced by BOTH closed
+  // halves. No child fits, acquires, scans the grid or commits a pose.
+  function turn(x,z,yaw,dx,dy,dz,delta,out) {
+    const path=out.path;
+    place(x,from.bottom,z,yaw+delta/2,dx,dy,dz,diameter*Math.sin(Math.abs(delta)/4));
+    // Root AABB contains every physical pose, even if a child envelope
+    // protrudes. Retain all its candidates, including unrelated sheets.
+    const ids=mesh.candidates(box,out);
+    if (out.status==='budget') return 'budget';
+    const cost=Math.max(1,Math.ceil(out.candidates/64));
+    let credits=30, lo=0, span=1;
+    for (;;) {
+      if (out.intervals) {
+        if (credits<cost) return 'budget';
+        credits-=cost;
+        place(x+dx*lo,from.bottom+dy*lo,z+dz*lo,yaw+delta*(lo+span/2),
+          dx*span,dy*span,dz*span,diameter*Math.sin(Math.abs(delta)*span/4));
+      }
+      out.intervals++;
+      let failed=false;
+      for (let i=0;i<out.candidates;i++) {
+        out.tests++;
+        // Even a nominally opening touch of a padded shape must refine.
+        if (test(box,mesh.shapes[ids[i]],result)) { failed=true; break; }
+      }
+      if (!failed) {
+        // Seed children from the original trace at the interval midpoint.
+        let cell=out.owner.cell;
+        if (span<1) {
+          let j=0;
+          while (j<path.count && path.steps[j].t<lo+span/2) j++;
+          if (j===path.count) return 'uncertain';
+          cell=path.steps[j].cell;
+        }
+        const failure=check(box,cell,footprint,false);
+        out.supportCells+=footprint.supportCells;
+        out.visits+=footprint.supportCells;
+        if (failure==='budget') return failure;
+        failed=!!failure;
+      }
+      if (failed) {
+        if (span===1/64) return 'possible';
+        span/=2;
+      } else {
+        lo+=span;
+        if (lo===1) return null;
+        // Pop completed right siblings. Dyadic endpoints are exact.
+        while (lo%(2*span)===0) span*=2;
+      }
+    }
+  }
+
   function move(x,y,z,yaw,owner,toX,toZ,toYaw,out={}) {
     pose(x,y,z,yaw);
     pose(toX,y,toZ,toYaw);
     const delta=Math.atan2(Math.sin(toYaw-yaw),Math.cos(toYaw-yaw));
     range(Math.abs(delta),0,.2);
     reset(out);
+    out.intervals=out.tests=out.visits=0;
     const path=trace(x,y,z,owner,toX,toZ,out.path ??= {});
     out.owner=owner; out.y=y; out.safe=0;
     if (path.status!=='clear') {
@@ -162,33 +217,41 @@ export function createCollision(data,options={}) {
     }
     // Both endpoint identities and heights were established by the walk.
     placement(x,path.startY,z,yaw,owner.cell,from);
+    out.visits=from.supportCells;
+    out.tests=from.status==='budget' ? 0 : from.candidates;
     if (from.status!=='clear') {
       Object.assign(out,from);
       out.time=out.safe=0;
       return out;
     }
     placement(toX,path.y,toZ,toYaw,path.owner.cell,to);
+    out.visits+=to.supportCells;
+    if (to.status!=='budget') out.tests+=to.candidates;
     if (to.bottom===null || to.status==='budget') {
       out.status=to.status;
       return out;
     }
     const dx=toX-x, dy=to.bottom-from.bottom, dz=toZ-z;
     range(Math.hypot(dx,dy,dz),0,16);
-    const pad=2*Math.hypot(w,l)*Math.sin(Math.abs(delta)/4);
-    place(x,from.bottom,z,yaw+delta/2,dx,dy,dz,pad);
-    out.safe=1;
-    inspect(out);
-    if (out.status!=='clear' || to.status!=='clear') {
-      if (pad && out.status!=='budget') out.status='possible';
-      else if (out.status==='clear') out.status='uncertain';
-      out.safe=0;
-      return out;
+    let failure;
+    if (delta) {
+      failure=to.status==='clear' ? turn(x,z,yaw,dx,dy,dz,delta,out) : 'possible';
+    } else {
+      place(x,from.bottom,z,yaw,dx,dy,dz);
+      out.intervals=1;
+      inspect(out);
+      if (out.status!=='budget') out.tests+=out.candidates;
+      if (out.status!=='clear' || to.status!=='clear') {
+        if (out.status==='clear') out.status='uncertain';
+        return out;
+      }
+      failure=check(box,owner.cell,footprint,false);
+      out.supportCells=footprint.supportCells;
+      out.visits+=out.supportCells;
     }
-    // Check the translated hull on the sheet connected to the start.
-    const failure=check(box,owner.cell,footprint,false);
-    out.supportCells=footprint.supportCells;
     if (failure) {
-      out.status=failure; out.safe=0;
+      out.status=failure;
+      if (delta) { out.time=null; out.feature='ambiguous'; }
       return out;
     }
     for (let i=0; i<path.count; i++) {
@@ -198,7 +261,7 @@ export function createCollision(data,options={}) {
         return out;
       }
     }
-    out.owner=path.owner; out.y=path.y; out.bottom=to.bottom;
+    out.safe=1; out.owner=path.owner; out.y=path.y; out.bottom=to.bottom;
     return out;
   }
   return Object.freeze({road,config,fit,overlap,sweep,trace,move});
