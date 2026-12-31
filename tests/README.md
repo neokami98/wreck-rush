@@ -27,6 +27,43 @@ git diff --check
 
 In order these test transport prediction and contact under loss, session lifetimes and recovery, shared combat rules and responses, competitive grids and races, the diagnostic accumulator, circuit compatibility, isolated planar geometry and isolated spatial surfaces. Browser boot exercises the remaining production imports.
 
+## A2C.3 motion precision
+
+Keep the 18 suites above unchanged. Run these four too (67 files for syntax, including the timing scripts).
+
+```powershell
+node tests/body-audit.mjs
+node tests/body-precision.mjs --gate
+node tests/body-hull.mjs
+node tests/body-turns.mjs
+```
+
+The first is the [approved Appendix A](../docs/Wreck-Rush-v0.7.0-A2C.3-Codex-Prompt.md) with test-relative imports. The second checks exact denominators, minimum acceptance, atomic state and independent corner extrema, including the 400 stationary cases after 1200 × 9 draws. Use --gate --fixed for checkpoint A only. The last two exercise independent polygon clipping and transformed seed 734021, precision bands, ownership, inclines, decks and exhaustion. See [contract](../docs/tracks.md#a2c3-swept-support-and-turn-refinement) and [report](../docs/reports/v0.7.0-a2c3-codex.md).
+
+Compare separate processes without browser load. Keep the archive's own source, fixtures, reference and body-bench. Add only the comparison drivers. Run the following in PowerShell, alternating baseline/candidate order over repeated rounds. Preserve complete output, including the two different safe checksums where additional moves succeed.
+
+```powershell
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+git archive -o "$dir/base.tar" 939352a04a8a3ebf6d921ce2e8e75ed7907a579a
+tar -xf "$dir/base.tar" -C $dir
+Copy-Item tests/body-audit.mjs,tests/body-precision.mjs,tests/body-tails.mjs "$dir/tests"
+foreach ($root in @($dir.FullName, (Get-Location).Path)) {
+  Push-Location $root
+  try {
+    node tests/body-fit.mjs
+    node tests/body-motion.mjs
+    node tests/body-reference.mjs
+    node tests/body-audit.mjs
+    node --expose-gc tests/body-bench.mjs
+    node --expose-gc tests/body-precision.mjs
+    node --expose-gc tests/body-tails.mjs
+    node --expose-gc tests/body-tails.mjs --profile
+  } finally { Pop-Location }
+}
+```
+
+The supplemental scripts print six-call median/p95/max batch means then individual p95/p99/max, all µs. Work distributions are median/p95/max. The optional profile separately samples thread time and checks GC overlap for wall times above 3 ms. Ignore profile times for the primary comparisons. Use the same Chrome and Browser regression setup below. No collision module is reachable from the game.
+
 ## A2C.2B finite collision queries
 
 Run the full sequence above (62 syntax checks and 18 suites at this checkpoint). See the [contract](../docs/tracks.md#a2c2b-finite-collision-queries) and [report](../docs/reports/v0.7.0-a2c2b-codex.md). The final three scripts test static fit, continuous translation, ownership, turns, rejection and independent geometry. The reference suite uses seed 38819, exhaustive AABB sets, a three-variable linear feasibility oracle, projected line clipping, analytical rotating support and integer shallow crossings. All fixtures stay outside boot.
