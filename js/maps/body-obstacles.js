@@ -3,6 +3,21 @@ const PAD = 1e-8;
 const tile = x=>Math.floor(x/16);
 const key = (x,z)=>x*2048+z;
 
+export function sweptBounds(box,b,pad=PAD) {
+  const {x,y,z,cos,sin,w,l,h,dx,dy,dz} = box;
+  const rx = Math.abs(cos)*w+Math.abs(sin)*l+pad;
+  const rz = Math.abs(sin)*w+Math.abs(cos)*l+pad;
+  b.x0=x-rx+Math.min(dx,0); b.x1=x+rx+Math.max(dx,0);
+  b.z0=z-rz+Math.min(dz,0); b.z1=z+rz+Math.max(dz,0);
+  b.y0=y-pad+Math.min(dy,0); b.y1=y+h+pad+Math.max(dy,0);
+  return b;
+}
+
+export function disjoint(b,p) {
+  return p.minY>b.y1 || p.maxY<b.y0 || p.minX>b.x1 || p.maxX<b.x0 ||
+    p.minZ>b.z1 || p.maxZ<b.z0;
+}
+
 export function obstacles(road,config) {
   const {cells,columns,triangleCount} = road;
   const stride = 2*(columns-1);
@@ -36,13 +51,9 @@ export function obstacles(road,config) {
   }
   // At most nine tiles per 16 m sweep with these body and rotation limits.
   const seen = new Uint8Array(shapes.length), list = new Int32Array(2048);
+  const bounds={};
   function candidates(box,out) {
-    const {x,y,z,cos,sin,w,l,h,dx,dy,dz} = box;
-    const rx = Math.abs(cos)*w+Math.abs(sin)*l+PAD;
-    const rz = Math.abs(sin)*w+Math.abs(cos)*l+PAD;
-    const x0=x-rx+Math.min(dx,0), x1=x+rx+Math.max(dx,0);
-    const z0=z-rz+Math.min(dz,0), z1=z+rz+Math.max(dz,0);
-    const y0=y-PAD+Math.min(dy,0), y1=y+h+PAD+Math.max(dy,0);
+    const {x0,x1,z0,z1}=sweptBounds(box,bounds);
     let n = 0;
     scan: for (let i=tile(x0); i<=tile(x1); i++) {
       for (let j=tile(z0); j<=tile(z1); j++) {
@@ -50,8 +61,7 @@ export function obstacles(road,config) {
         if (!bucket) continue;
         for (let k=0; k<bucket.length; k++) {
           const p = bucket[k];
-          if (seen[p.id] || p.minY>y1 || p.maxY<y0 || p.minX>x1 || p.maxX<x0 ||
-            p.minZ>z1 || p.maxZ<z0) continue;
+          if (seen[p.id] || disjoint(bounds,p)) continue;
           if (n===list.length) { out.status='budget'; break scan; }
           seen[p.id] = 1;
           list[n++] = p.id;

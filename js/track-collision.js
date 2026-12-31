@@ -2,7 +2,7 @@
 // ground contact. Ground queries take an independently owned contact point.
 import { createDeckSurface } from './track-decks.js';
 import { fields } from './maps/spatial.js';
-import { obstacles, separator } from './maps/body-obstacles.js';
+import { obstacles, separator, sweptBounds, disjoint } from './maps/body-obstacles.js';
 import { support } from './maps/body-support.js';
 import { walker } from './maps/body-trace.js';
 
@@ -147,7 +147,7 @@ export function createCollision(data,options={}) {
 
   // Atomic segment. Trace supplies the continuous ground path, fitted
   // endpoints define a linear bottom path. Do not integrate a partial stop.
-  const from={}, to={}, footprint={};
+  const from={}, to={}, footprint={}, bounds={};
   const diameter=2*Math.hypot(w,l);
 
   // Depth-first, left first. Each failed parent is replaced by BOTH closed
@@ -169,11 +169,18 @@ export function createCollision(data,options={}) {
           dx*span,dy*span,dz*span,diameter*Math.sin(Math.abs(delta)*span/4));
       }
       out.intervals++;
+      // Enclose the whole padded translation. Extra outward room for
+      // coordinate roundoff. Never remove a candidate from the root list.
+      sweptBounds(box,bounds,1e-8+1e-10);
+      if (!(bounds.x0<=bounds.x1 && bounds.y0<=bounds.y1 && bounds.z0<=bounds.z1)) return 'uncertain';
       let failed=false;
       for (let i=0;i<out.candidates;i++) {
+        const p=mesh.shapes[ids[i]];
+        out.turnVisits++;
+        if (disjoint(bounds,p)) { out.aabbSkips++; continue; }
         out.tests++;
         // Even a nominally opening touch of a padded shape must refine.
-        if (test(box,mesh.shapes[ids[i]],result)) { failed=true; break; }
+        if (test(box,p,result)) { failed=true; break; }
       }
       if (!failed) {
         // Seed children from the original trace at the interval midpoint.
@@ -209,6 +216,7 @@ export function createCollision(data,options={}) {
     range(Math.abs(delta),0,.2);
     reset(out);
     out.intervals=out.tests=out.visits=0;
+    out.turnVisits=out.aabbSkips=out.endpointTests=0;
     const path=trace(x,y,z,owner,toX,toZ,out.path ??= {});
     out.owner=owner; out.y=y; out.safe=0;
     if (path.status!=='clear') {
@@ -218,7 +226,7 @@ export function createCollision(data,options={}) {
     // Both endpoint identities and heights were established by the walk.
     placement(x,path.startY,z,yaw,owner.cell,from);
     out.visits=from.supportCells;
-    out.tests=from.status==='budget' ? 0 : from.candidates;
+    out.tests=out.endpointTests=from.status==='budget' ? 0 : from.candidates;
     if (from.status!=='clear') {
       Object.assign(out,from);
       out.time=out.safe=0;
@@ -227,6 +235,7 @@ export function createCollision(data,options={}) {
     placement(toX,path.y,toZ,toYaw,path.owner.cell,to);
     out.visits+=to.supportCells;
     if (to.status!=='budget') out.tests+=to.candidates;
+    out.endpointTests=out.tests;
     if (to.bottom===null || to.status==='budget') {
       out.status=to.status;
       return out;
