@@ -184,11 +184,7 @@ export function createCollision(data,options={}) {
       out.safe=0;
       return out;
     }
-    // The rectangle enclosing both translated end boxes also contains
-    // their convex hull. Require the entire rectangle on one local sheet.
-    box.x+=dx/2; box.z+=dz/2;
-    box.w+=Math.abs(dx*box.cos-dz*box.sin)/2;
-    box.l+=Math.abs(dx*box.sin+dz*box.cos)/2;
+    // Check the translated hull on the sheet connected to the start.
     const failure=check(box,owner.cell,footprint,false);
     out.supportCells=footprint.supportCells;
     if (failure) {

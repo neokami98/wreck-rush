@@ -3,15 +3,24 @@
 const pad = 1e-8;
 export function support(road,{points,shapes,stride}) {
   const {columns,cells} = road;
-  let x,z,s,c,w,l;
+  let x,z,s,c,w,l,du,dv,extentU,extentV,across;
   const right = p=>(p.x-x)*c-(p.z-z)*s;
   const forward = p=>(p.x-x)*s+(p.z-z)*c;
   const first = new Float64Array(24), second = new Float64Array(24);
 
   function intersects(a,b) {
     const u=right(a), v=forward(a), r=right(b), t=forward(b);
-    if (Math.min(u,r)>w || Math.max(u,r)<-w || Math.min(v,t)>l || Math.max(v,t)<-l) return false;
-    return Math.abs(u*t-v*r)<=w*Math.abs(t-v)+l*Math.abs(r-u)+1e-12;
+    if (Math.min(u,r)>extentU || Math.max(u,r)<-extentU ||
+        Math.min(v,t)>extentV || Math.max(v,t)<-extentV) return false;
+    // The hull is the sum of three centred segments. After the two
+    // box axes, test the normals to the translation and to edge ab.
+    // No division or ordering of nearly collinear vertices is needed.
+    if (du || dv) {
+      const p=u*dv-v*du, q=r*dv-t*du;
+      if (Math.min(p,q)>across || Math.max(p,q)<-across) return false;
+    }
+    const aU=t-v, aV=u-r;
+    return Math.abs(u*t-v*r)<=w*Math.abs(aU)+l*Math.abs(aV)+Math.abs(du*aU+dv*aV)+1e-12;
   }
 
   // Sutherland-Hodgman in body coordinates, carrying physical elevation.
@@ -52,6 +61,14 @@ export function support(road,{points,shapes,stride}) {
   return function check(box,start,out,clip=true) {
     x=box.x; z=box.z; s=box.sin; c=box.cos;
     w=box.w+pad; l=box.l+pad;
+    du=dv=0;
+    if (!clip) {
+      x+=box.dx/2; z+=box.dz/2;
+      du=(box.dx*c-box.dz*s)/2;
+      dv=(box.dx*s+box.dz*c)/2;
+    }
+    extentU=w+Math.abs(du); extentV=l+Math.abs(dv);
+    across=w*Math.abs(dv)+l*Math.abs(du)+1e-12;
     out.supportCells=0;
     out.highest=-Infinity;
     out.lowest=Infinity;
