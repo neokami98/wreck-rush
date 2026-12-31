@@ -64,6 +64,28 @@ foreach ($root in @($dir.FullName, (Get-Location).Path)) {
 
 The supplemental scripts print six-call median/p95/max batch means then individual p95/p99/max, all µs. Work distributions are median/p95/max. The optional profile separately samples thread time and checks GC overlap for wall times above 3 ms. Ignore profile times for the primary comparisons. Use the same Chrome and Browser regression setup below. No collision module is reachable from the game.
 
+## A2C.3-C1 interval filtering
+
+Run the 22 suites above and both new scripts below (69 syntax checks total). The prefilter test uses Node 24 module hooks in a separate test instance to execute skipped separators, compare full move results and check reuse. The custom-body script is the [C1 Appendix A](../docs/Wreck-Rush-v0.7.0-A2C.3-C1-Codex-Prompt.md) with relative imports adjusted. Compare on the same laptop without Chrome. Use a single PowerShell session for the temporary export.
+
+```powershell
+node tests/body-prefilter.mjs
+$dir=New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+git archive -o "$dir/base.tar" 22441dcfaaaef3f85fd9c70def057fce58135719
+tar -xf "$dir/base.tar" -C $dir
+Copy-Item tests/body-custom.mjs "$dir/tests"
+node "$dir/tests/body-custom.mjs"
+node tests/body-custom.mjs
+foreach ($root in @($dir.FullName,$PWD.Path,$PWD.Path,$dir.FullName,$dir.FullName,$PWD.Path)) {
+  foreach ($name in 'tails','bench','precision') {
+    node --expose-gc "$root/tests/body-$name.mjs"
+    if ($LASTEXITCODE) { throw $name }
+  }
+}
+```
+
+Compare checksums, accepted and blocked counts, then six-move batches and individual tails. For the two dense arcs the test pins root size, intervals, support, trace, endpoint calls and candidate visits. Count actual turn SAT as `turnVisits - aabbSkips`, total primitive work as `tests + aabbSkips`. See the [bounds](../docs/tracks.md#a2c3-c1-interval-obstacle-filtering).
+
 ## A2C.2B finite collision queries
 
 Run the full sequence above (62 syntax checks and 18 suites at this checkpoint). See the [contract](../docs/tracks.md#a2c2b-finite-collision-queries) and [report](../docs/reports/v0.7.0-a2c2b-codex.md). The final three scripts test static fit, continuous translation, ownership, turns, rejection and independent geometry. The reference suite uses seed 38819, exhaustive AABB sets, a three-variable linear feasibility oracle, projected line clipping, analytical rotating support and integer shallow crossings. All fixtures stay outside boot.
