@@ -216,3 +216,20 @@ To isolate a failure run node tests/intent-core.mjs, node tests/intent-replay.mj
 The bridge places each original world heading and velocity frame at a trusted independent pose. It checks each denial separately. For timing only, supplement each incompatible row with that actor's legal tick-zero sample at the same location, separately relocated. The two measured paths receive identical legal proposals. Check fixture digests against the proof and capture hashes between runs.
 
 Run timing alone. Log powercfg /getactivescheme, PowerStatus and background load before and after each process. JSON lines give ms, nearest-rank median/p95/p99/max, strict counts above .25/.5/2/4/16⅔ ms and zero-based peak indices. Raw arrays and block means follow path order. Five warm and twenty scored blocks of 52 groups alternate path order. Reverse swaps scenario, fixture and path order. Singles use the same rows one by one. Sum2 and sum8 are non-overlapping sums of consecutive timed groups. PairedDelta uses first minus second mean within each scored block. Preloading legacy cars, independent placement, output comparisons and hashes are outside timers. The timed prefix only returns before walls. It lacks validation and separate intent publication. No integrated frame or release claim.
+
+## Stage 2A Switchglass
+
+[Scope and measurements](../docs/reports/v0.7.0-a3.3-f-stage-2a-codex.md) · [Raw results](../docs/diagnostics/a3.3-f-stage-2a/)
+
+From the repo root on Node 24 with Git, run sequentially. No installation or build. The checks driver runs the original VM regression plus syntax and all four focused replays against the tracked records. Use --tree alone for quick identity and syntax checks. The separate pilot is optional for independent review. Record powercfg /getactivescheme and Windows Forms PowerStatus before and after each run. Use --phases only for separate diagnostic attribution. Do not overwrite archived data.
+
+```powershell
+node experiments/stage-2a/checks.mjs
+node experiments/stage-2a/pilot.mjs
+node experiments/stage-2a/pilot.mjs --phases
+node experiments/stage-2a/preview.mjs
+```
+
+Open [the loopback page](http://127.0.0.1:8876/experiments/stage-2a/) in a landscape WebGL 2 browser. Start applies auto throttle. Steer with arrows or A/D. Hold Down, S or Space to brake then reverse, combine with steering at speed to drift and release for boost. Pointer pads also work. P pauses or resumes, R restarts paused. Auto drive resets and uses scripted steering until manual input. Check both crossed labels, bank, ground and base, unwrapped s in m, rail counts and seam. A refusal stops the run. Frame, simulation and CPU draw submission are in ms. Due is pending ticks after up to eight per frame, overload counts frames with debt.
+
+For the optional Chrome smoke in another terminal use node experiments/stage-2a/chrome.mjs with the existing Chrome and external NODE_PATH setup above. Stop the preview with Ctrl+C. Run node tests/browser.mjs controls separately for the unchanged legacy smoke. No published entry, settings storage or runtime dependencies.
