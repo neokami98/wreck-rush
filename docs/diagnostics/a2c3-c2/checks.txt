@@ -1,0 +1,74 @@
+B custom
+{"L":2,"W":1,"clear":972,"blocked":528,"accepted":969,"falseClear":0,"fixedReject":0,"turnReject":3,"maxGapRejected":0.0035860191832299826,"ambiguous":0}
+{"L":3,"W":1.8,"clear":1006,"blocked":494,"accepted":998,"falseClear":0,"fixedReject":0,"turnReject":8,"maxGapRejected":0.0059127881458955756,"ambiguous":0}
+{"L":2.5,"W":2.4,"clear":1002,"blocked":498,"accepted":987,"falseClear":0,"fixedReject":0,"turnReject":15,"maxGapRejected":0.029336716866772417,"ambiguous":0}
+{"L":2.9,"W":1.02,"clear":1014,"blocked":486,"accepted":1004,"falseClear":0,"fixedReject":0,"turnReject":10,"maxGapRejected":0.03211267867305212,"ambiguous":0}
+B precision --gate
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,62],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+Wrapper failed to pass --gate above (global.gc unavailable). Corrected invocation follows.
+B precision --gate
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,62],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,14,46],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,56,359],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+checksum 0
+B turns
+Seed 734021 {
+  clear: 1937,
+  blocked: 1063,
+  accepted: 1932,
+  stops: { possible: 3, budget: 2 },
+  peak: 0.00325713079422707
+}
+possible 29 2 42 30
+budget 31 2 48 32
+budget 11 163 1590 83
+Incline, banks, interior slab hits and both decks passed
+C custom
+{"L":2,"W":1,"clear":972,"blocked":528,"accepted":969,"falseClear":0,"fixedReject":0,"turnReject":3,"maxGapRejected":0.0035860191832299826,"ambiguous":0}
+{"L":3,"W":1.8,"clear":1006,"blocked":494,"accepted":998,"falseClear":0,"fixedReject":0,"turnReject":8,"maxGapRejected":0.0059127881458955756,"ambiguous":0}
+{"L":2.5,"W":2.4,"clear":1002,"blocked":498,"accepted":987,"falseClear":0,"fixedReject":0,"turnReject":15,"maxGapRejected":0.029336716866772417,"ambiguous":0}
+{"L":2.9,"W":1.02,"clear":1014,"blocked":486,"accepted":1004,"falseClear":0,"fixedReject":0,"turnReject":10,"maxGapRejected":0.03211267867305212,"ambiguous":0}
+C precision --gate
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,4,32],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,6,18],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,137],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+checksum 0
+C turns
+Seed 734021 {
+  clear: 1937,
+  blocked: 1063,
+  accepted: 1932,
+  stops: { possible: 3, budget: 2 },
+  peak: 0.00325713079422707
+}
+possible 29 2 16 30
+budget 31 2 20 32
+budget 11 163 274 83
+Incline, banks, interior slab hits and both decks passed
+C fit
+Flat, rails, deck ownership, overhead and 1623 varied fits, peak rise 0.31892163320857203
+Interior crest above all four corners and centre passed
+C motion
+Sweeps, atomic turns, two laps 818 segments 3004 facet intervals 3246 exact edge traces
+Analytical incline, opposing rails and tolerance controls passed
+Subnormal displacements and embedded move diagnostics passed
+C hull
+Hull clear, boundary, seam starts, interior only 1902 324 14 97
+C audit
+central {"attempts":2000,"blocked":0,"clear":2000,"accepted":2000,"falseReject":0,"falseClear":0,"rejectionStatus":{},"maxClearanceRejected":0}
+near-rail {"attempts":2000,"blocked":404,"clear":1596,"accepted":1590,"falseReject":6,"falseClear":0,"rejectionStatus":{"possible":4,"budget":2},"maxClearanceRejected":0.005598828849798121}
+near-rail-fixed {"attempts":2000,"blocked":246,"clear":1754,"accepted":1754,"falseReject":0,"falseClear":0,"rejectionStatus":{},"maxClearanceRejected":0}
+C prefilter
+{ comparisons: 72, skipped: 8668 }

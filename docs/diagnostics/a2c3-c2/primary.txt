@@ -1,0 +1,486 @@
+B1 start 2027-01-01T10:02:40.4494282+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 31 442.99/475.66/482.48 109.4/184.9/583.9 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 16 183.77/358.3/391.26 50.9/93.9/636.4 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 39 1337.49/1980.18/2443.16 604.7/987.1/8882.9 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 24 912.75/1082.39/1103.86 328.1/575/10740.9 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 2974.64/3560.06/3840.71 862.2/1961.6/5735.8 {"candidates":"163/163/163","tests":"1332/1332/1332","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 3070.19/3587.38/4218.12 835.1/1159.1/4474.9 {"candidates":"163/163/163","tests":"1590/1590/1590","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 182.19/479.47/490.99 51/93.9/624.6 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 387.73/440.74/786.52 105.4/226.7/895.5 {"candidates":"2/2/2","tests":"42/42/42","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 406.34/769.54/800.81 134/260.6/1885.5 {"candidates":"2/2/2","tests":"48/48/48","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 462.03/533.8/557.19 139.1/291.2/1433.1 {"candidates":"2/2/2","tests":"54/54/54","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+B1 tails 2027-01-01T10:03:01.8089376+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 72.565 build us 21799.1/34489.2/43252.1 heap/buffers KiB [ 4758, 436 ]
+ordinary acquire 9.027/14.579/16.16 15.542/5.063/74.542/0/0
+ordinary fit 20.633/34.026/37.959 3.833/3.708/0/0/1
+ordinary static 1.891/3.601/3.91 3.833/0/0/0/1
+ordinary sweep 2.552/4.61/5.897 5.854/0/0/0/1
+ordinary trace 21.567/26.283/26.34 0/0/1.938/0/1
+ordinary move 47.383/55.952/59.889 6.021/4.188/1.938/0/1
+ordinary six 298.8/434.162/523.103
+ordinary rail 10.823/17.158/18.801 42/0/0/4/0.464
+lower acquire 7.6/11.004/12.471 7.896/4.646/60.917/0/0
+lower fit 13.851/19.593/35.799 7.354/1.438/0/0/1
+lower static 1.766/2.464/4.099 7.354/0/0/0/1
+lower sweep 1.995/3.145/25.233 8.292/0/0/0/1
+lower trace 15.772/25.164/27.539 0/0/1.188/0/1
+lower move 34.476/47.17/49.398 8.292/1.521/1.188/0/1
+lower six 210.169/280.444/477.037
+lower underside 22.367/30.093/38.589 22.271/0/0/10.917/0.626
+lower 16m 22.515/29.678/32.667 15.938/0/0/15.292/0.061
+lower turn 32.112/36.839/44.767 9.75/1.563/1.188/0/1
+embedded 16m 96.916/117.653/134.812 79 78 0
+cells/facets 1349 48564 first ms 117.145 build us 111305.5/170745.3/176629.6 heap/buffers KiB [ 24915, 2366 ]
+ordinary acquire 47.607/67.778/72.114 36.813/11.083/382.208/0/0
+ordinary fit 98.216/118.559/141.765 2.875/7.833/0/0/1
+ordinary static 9.047/18.292/19.62 2.875/0/0/0/1
+ordinary sweep 10.076/14.123/16.141 7.625/0/0/0/1
+ordinary trace 106.736/122.267/126.51 0/0/3.333/0/1
+ordinary move 197.043/240.003/358.451 8/9.021/3.333/0/1
+ordinary six 1243.291/1393.547/1518.616
+ordinary rail 49.86/64.827/72.462 167.313/0/0/8.542/0.464
+lower acquire 36.655/44.494/50.268 21.104/9.5/307.833/0/0
+lower fit 58.996/70.613/76.527 10.208/2.479/0/0/1
+lower static 6.638/10.534/10.989 10.208/0/0/0/1
+lower sweep 6.818/8.762/9.696 13.042/0/0/0/1
+lower trace 77.5/82.589/86.464 0/0/1.479/0/1
+lower move 123.385/133.898/143.183 13.042/2.708/1.479/0/1
+lower six 774.362/1305.063/4371.772
+lower underside 46.64/54.972/58.344 46.292/0/0/22.375/0.626
+lower 16m 80.278/102.061/120.159 51.604/0/0/50.708/0.061
+lower turn 134.155/153.505/194.532 17.979/2.875/1.479/0/1
+embedded 16m 413.028/619.303/684.753 291 289 0
+checksum 533503.8041765529
+B1 bench 2027-01-01T10:03:17.2369697+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,62],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 141.134/251.731/314.797 49.5/106.1/420.8
+steer blocked 88.228/129.784/150.984 30.2/63.2/501.5
+steer closest 193.906/237.459/243.941 49.5/172.6/487.6
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 125.031/173.084/188.256 26.4/102.1/354.1
+fixed blocked 89.075/158.869/193.128 21.3/63.9/229
+fixed closest 131.956/193.403/194.806 23.9/37.1/242.5
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,14,46],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 207.366/240.744/254.613 43.5/150.5/1358.1
+stationary blocked 147.309/210.853/247.572 39.5/133.1/2182.6
+stationary closest 227.191/266.291/276.816 53.3/215.2/1049.8
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,56,359],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 763.656/915.444/976.509 179.9/403.5/879.5
+steer blocked 474.35/536.409/661.453 117.4/281.6/773.6
+steer closest 1058.825/1194.269/1200.022 246.2/377.1/960.2
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 728.172/872.394/904.606 204.5/338.8/2409.7
+fixed blocked 527.956/826.744/1051.847 125.6/291.6/2954.4
+fixed closest 779.697/982.6/1085.516 215.9/427.2/5212.4
+checksum 66206
+B1 precision 2027-01-01T10:03:25.6991556+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+C1 start 2027-01-01T10:03:25.9143593+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 44 261.36/340.1/377.56 96.4/163.2/478.8 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 15 198.62/343.77/445.19 47.8/94.6/326.8 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 45 1350.24/1598.87/1691.04 625.4/1003.9/3099.9 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 29 885.24/1087.56/1299.39 233.7/381.1/1050.3 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 1837.09/2288.29/2289.89 539.2/987.3/6346.2 {"candidates":"163/163/163","tests":"278/278/278","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 1950.42/2309.91/2313.03 476.2/698/1173.6 {"candidates":"163/163/163","tests":"274/274/274","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 199.64/398.52/492.46 43.2/69.4/347.3 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 388.81/646.34/749.53 82.8/172.8/572.5 {"candidates":"2/2/2","tests":"16/16/16","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 398.78/449.2/481.34 106.9/251.1/679.1 {"candidates":"2/2/2","tests":"20/20/20","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 419.96/447.07/461.71 127.6/277.6/1529.9 {"candidates":"2/2/2","tests":"22/22/22","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+C1 tails 2027-01-01T10:03:45.2071185+05:30 Offline 0 62% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 66.466 build us 24510.1/32809.1/53554.5 heap/buffers KiB [ 4754, 436 ]
+ordinary acquire 8.791/15.529/18.268 15.542/5.063/74.542/0/0
+ordinary fit 19.922/31/33.696 3.833/3.708/0/0/1
+ordinary static 2.413/2.866/3.415 3.833/0/0/0/1
+ordinary sweep 2.786/4.312/4.542 5.854/0/0/0/1
+ordinary trace 20.513/26.427/32.208 0/0/1.938/0/1
+ordinary move 47.748/54.585/60.055 6.021/4.188/1.938/0/1
+ordinary six 310.016/482.169/536.584
+ordinary rail 11.452/17.558/19.594 42/0/0/4/0.464
+lower acquire 7.437/13.162/13.556 7.896/4.646/60.917/0/0
+lower fit 14.64/17.21/18.263 7.354/1.438/0/0/1
+lower static 2.051/3.18/5.54 7.354/0/0/0/1
+lower sweep 2.321/5.654/5.946 8.292/0/0/0/1
+lower trace 15.411/17.984/23.059 0/0/1.188/0/1
+lower move 31.622/39.285/50.033 8.292/1.521/1.188/0/1
+lower six 209.203/268.344/761.359
+lower underside 17.279/25.504/29.344 22.271/0/0/10.917/0.626
+lower 16m 22.311/29.442/32.991 15.938/0/0/15.292/0.061
+lower turn 36.615/47.095/67.448 9.75/1.563/1.188/0/1
+embedded 16m 98.259/209.522/215.156 79 78 0
+cells/facets 1349 48564 first ms 112.289 build us 116639.7/146765.1/162894.3 heap/buffers KiB [ 24918, 2366 ]
+ordinary acquire 47.302/75.986/99.13 36.813/11.083/382.208/0/0
+ordinary fit 99.336/110.395/112.963 2.875/7.833/0/0/1
+ordinary static 13.485/20.087/21.411 2.875/0/0/0/1
+ordinary sweep 14.791/40.745/46.69 7.625/0/0/0/1
+ordinary trace 93.875/110.502/135.257 0/0/3.333/0/1
+ordinary move 215.174/253.901/412.739 8/9.021/3.333/0/1
+ordinary six 1183.488/1276.997/1289.572
+ordinary rail 53.224/69.749/71.864 167.313/0/0/8.542/0.464
+lower acquire 40.38/46.299/47.226 21.104/9.5/307.833/0/0
+lower fit 56.868/74.942/77.137 10.208/2.479/0/0/1
+lower static 7.874/9.168/9.255 10.208/0/0/0/1
+lower sweep 9.201/10.564/10.656 13.042/0/0/0/1
+lower trace 79.171/116.178/128.915 0/0/1.479/0/1
+lower move 142.624/194.18/272.485 13.042/2.708/1.479/0/1
+lower six 813.675/1021.15/1145.881
+lower underside 50.045/52.893/53.765 46.292/0/0/22.375/0.626
+lower 16m 78.004/87.765/98.252 51.604/0/0/50.708/0.061
+lower turn 134.169/144.213/144.725 17.979/2.875/1.479/0/1
+embedded 16m 418.956/487.256/707.787 291 289 0
+checksum 533503.8041765529
+C1 bench 2027-01-01T10:04:00.7816483+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,4,32],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 128.722/191.072/256.219 30.6/48.8/346.4
+steer blocked 88.853/139.669/148.294 25.1/56.7/483.9
+steer closest 178.178/261.581/286.441 40.3/59.3/472.9
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 123.481/143.6/147.313 27.6/43.4/261
+fixed blocked 100.569/113.287/158.175 20.9/30.9/446.2
+fixed closest 110.2/154.731/160.622 29.3/105.8/417.1
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,6,18],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 184.981/289.656/455.472 52.7/136.5/447
+stationary blocked 122.719/140.228/144.787 25/37.2/208.4
+stationary closest 226.572/249.437/255.5 50.9/88.6/245.2
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,137],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 824.678/925.459/1062.672 240/578.3/2938
+steer blocked 473.175/508.834/528.928 149.5/285.1/2854.8
+steer closest 955.109/1086.031/1191.394 259.6/608.5/10169.3
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 802.731/1011.009/1263.259 166.4/280.8/584.1
+fixed blocked 489.103/505.859/524.728 158.1/287/1261.5
+fixed closest 758.391/859.344/908.859 192.8/461.4/1215.6
+checksum 66206
+C1 precision 2027-01-01T10:04:09.2635186+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+C2 start 2027-01-01T10:04:09.4928026+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 43 288.62/410.46/471.71 109.2/322/1023 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 27 207.14/326.47/329.93 52.1/124.1/2163 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 42 1327.43/1549.29/1768.87 510.3/786.7/1278 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 29 1047.26/1318.24/2127.26 310/659/10387.9 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 2035.4/2308.04/2386.51 437.2/658.8/2234.9 {"candidates":"163/163/163","tests":"278/278/278","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 1907.23/2065.19/2357.88 583.1/1386.6/4696.7 {"candidates":"163/163/163","tests":"274/274/274","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 186.57/321.66/366.91 44/78.7/351.3 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 387.71/489.91/763.11 120.1/242.8/1260.4 {"candidates":"2/2/2","tests":"16/16/16","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 385.1/500.11/562.19 81.2/144.5/489 {"candidates":"2/2/2","tests":"20/20/20","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 395.53/491.42/499.36 87.3/153.9/536.8 {"candidates":"2/2/2","tests":"22/22/22","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+C2 tails 2027-01-01T10:04:28.8281159+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 64.534 build us 23471.5/36080.7/41559.1 heap/buffers KiB [ 4752, 436 ]
+ordinary acquire 9.198/11.459/12.259 15.542/5.063/74.542/0/0
+ordinary fit 21.293/28.539/36.577 3.833/3.708/0/0/1
+ordinary static 2.126/3.215/4.078 3.833/0/0/0/1
+ordinary sweep 4.51/5.888/5.954 5.854/0/0/0/1
+ordinary trace 18.461/21.379/24.328 0/0/1.938/0/1
+ordinary move 48.292/56.728/65.278 6.021/4.188/1.938/0/1
+ordinary six 326.431/479.619/544.569
+ordinary rail 12.097/16.109/16.749 42/0/0/4/0.464
+lower acquire 7.642/13.183/16.841 7.896/4.646/60.917/0/0
+lower fit 14.601/24.418/26.331 7.354/1.438/0/0/1
+lower static 2.443/3.189/3.446 7.354/0/0/0/1
+lower sweep 3.272/5.682/5.724 8.292/0/0/0/1
+lower trace 19.051/26.427/27.374 0/0/1.188/0/1
+lower move 37.442/49.973/52.456 8.292/1.521/1.188/0/1
+lower six 201.881/283.803/517.687
+lower underside 19.494/22.89/23.99 22.271/0/0/10.917/0.626
+lower 16m 23.494/27.317/34.684 15.938/0/0/15.292/0.061
+lower turn 35.641/40.887/42.34 9.75/1.563/1.188/0/1
+embedded 16m 95.122/178.147/313.556 79 78 0
+cells/facets 1349 48564 first ms 109.739 build us 111499.9/151856.5/160980.6 heap/buffers KiB [ 24918, 2366 ]
+ordinary acquire 41.264/54.75/61.042 36.813/11.083/382.208/0/0
+ordinary fit 99.815/145.585/180.705 2.875/7.833/0/0/1
+ordinary static 10.814/15.273/24.434 2.875/0/0/0/1
+ordinary sweep 12.938/16.66/17.76 7.625/0/0/0/1
+ordinary trace 104.056/129.702/153.625 0/0/3.333/0/1
+ordinary move 197.615/222.515/311.941 8/9.021/3.333/0/1
+ordinary six 1239.706/1707.241/1879.828
+ordinary rail 49.262/62.205/62.779 167.313/0/0/8.542/0.464
+lower acquire 38.149/46.623/51.114 21.104/9.5/307.833/0/0
+lower fit 62.013/86.059/90.005 10.208/2.479/0/0/1
+lower static 8.411/10.015/12.146 10.208/0/0/0/1
+lower sweep 10.727/11.552/11.691 13.042/0/0/0/1
+lower trace 73.461/81.843/82.529 0/0/1.479/0/1
+lower move 130.401/153.077/211.258 13.042/2.708/1.479/0/1
+lower six 791.659/881.8/1029.044
+lower underside 57.06/81.599/83.179 46.292/0/0/22.375/0.626
+lower 16m 87.179/93.793/95.899 51.604/0/0/50.708/0.061
+lower turn 134.363/165.769/185.128 17.979/2.875/1.479/0/1
+embedded 16m 426.772/468.3/654.297 291 289 0
+checksum 533503.8041765529
+C2 bench 2027-01-01T10:04:44.3310679+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,4,32],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 131.069/164.906/165.484 38/63.8/295.4
+steer blocked 90.944/130.378/142.716 24.1/49.6/720.6
+steer closest 166.903/237.187/248.472 47.5/139.8/681.4
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 131.072/454.256/560.256 41.7/136/3093.5
+fixed blocked 96.375/131.816/159.309 25.3/70.1/301.4
+fixed closest 127.2/191.706/211.934 27.3/35.3/351.1
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,6,18],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 343.812/524.634/532.238 57.6/88.3/1702.3
+stationary blocked 114.222/568.941/968.703 23.6/32.6/168.3
+stationary closest 214.519/349.416/411.081 75.5/140.3/464.5
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,137],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 871.719/1107.341/1259.116 234.1/1031.9/4428
+steer blocked 486.031/662.519/689.7 108.8/162.5/413
+steer closest 980.272/1122.65/1376.469 283.8/527.3/6682.2
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 837.209/974.369/981.556 226.6/556.3/4307.7
+fixed blocked 517.212/571.488/586.731 121.9/283.7/1517.9
+fixed closest 689.094/780.478/826.109 234.5/346.7/765.3
+checksum 66206
+C2 precision 2027-01-01T10:04:53.2397351+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+B2 start 2027-01-01T10:04:53.4389710+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 31 279.94/416.47/570.81 108.9/208.3/568.9 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 39 236.1/383.66/390.95 53.8/107.4/372.9 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 35 1353.48/2257.97/2332.66 561.1/971.8/3104.5 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 19 855.24/911.88/975.27 258.9/368/1082.4 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 2776.08/3357.07/3549.19 746.9/1168.5/3784.3 {"candidates":"163/163/163","tests":"1332/1332/1332","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 7245.98/7844.43/7932.42 1278.6/1513.1/3171.2 {"candidates":"163/163/163","tests":"1590/1590/1590","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 401.65/642.34/693.1 96.7/178.7/498.3 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 1072.66/1181.39/1330.01 223.1/347.6/1999.9 {"candidates":"2/2/2","tests":"42/42/42","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 726.26/1270.27/1316.01 202.6/334.6/824.7 {"candidates":"2/2/2","tests":"48/48/48","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 741.4/818.7/845.56 220.2/433.8/1753.2 {"candidates":"2/2/2","tests":"54/54/54","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+B2 tails 2027-01-01T10:05:17.3002549+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 114.694 build us 44896.8/66659.9/86193.1 heap/buffers KiB [ 3813, 349 ]
+ordinary acquire 24.653/30.575/31.292 15.542/5.063/74.542/0/0
+ordinary fit 54.674/61.864/64.168 3.833/3.708/0/0/1
+ordinary static 3.192/4.406/4.435 3.833/0/0/0/1
+ordinary sweep 6.005/10.554/11.379 5.854/0/0/0/1
+ordinary trace 34.395/44.341/47.134 0/0/1.938/0/1
+ordinary move 84.727/111.649/112.417 6.021/4.188/1.938/0/1
+ordinary six 499.862/671.725/759.978
+ordinary rail 20.31/30.561/31.011 42/0/0/4/0.464
+lower acquire 15.441/25.253/29.904 7.896/4.646/60.917/0/0
+lower fit 24.547/32.565/46.069 7.354/1.438/0/0/1
+lower static 3.217/5.335/6.596 7.354/0/0/0/1
+lower sweep 3.686/6.045/11.191 8.292/0/0/0/1
+lower trace 29.625/42.24/42.89 0/0/1.188/0/1
+lower move 58.273/74.159/78.038 8.292/1.521/1.188/0/1
+lower six 347.212/761.344/774.406
+lower underside 35.565/55.059/57.69 22.271/0/0/10.917/0.626
+lower 16m 38.653/46.73/60.041 15.938/0/0/15.292/0.061
+lower turn 60.007/164.971/288.646 9.75/1.563/1.188/0/1
+embedded 16m 192.219/264.556/301.378 79 78 0
+cells/facets 1349 48564 first ms 193.05 build us 200331.2/261349.9/307678.8 heap/buffers KiB [ 24918, 2366 ]
+ordinary acquire 80.752/109.274/115.441 36.813/11.083/382.208/0/0
+ordinary fit 171.712/193.297/206.456 2.875/7.833/0/0/1
+ordinary static 17.948/24.269/33.131 2.875/0/0/0/1
+ordinary sweep 16.28/26.087/31.161 7.625/0/0/0/1
+ordinary trace 166.921/178.678/183.292 0/0/3.333/0/1
+ordinary move 345.081/379.415/384.232 8/9.021/3.333/0/1
+ordinary six 2069.053/2447.037/2587.597
+ordinary rail 84.161/105.793/125.425 167.313/0/0/8.542/0.464
+lower acquire 70.486/114.696/124.163 21.104/9.5/307.833/0/0
+lower fit 104.547/130.603/135.818 10.208/2.479/0/0/1
+lower static 10.304/14.184/19.671 10.208/0/0/0/1
+lower sweep 11.719/17.371/18.068 13.042/0/0/0/1
+lower trace 148.82/178.156/192.827 0/0/1.479/0/1
+lower move 226.629/274.861/340.548 13.042/2.708/1.479/0/1
+lower six 1388.981/2007.969/2212.166
+lower underside 109.663/118.23/124.686 46.292/0/0/22.375/0.626
+lower 16m 173.523/197.19/207.61 51.604/0/0/50.708/0.061
+lower turn 316.994/348.484/368.116 17.979/2.875/1.479/0/1
+embedded 16m 975.141/1160.531/1490.597 291 289 0
+checksum 533503.8041765529
+B2 bench 2027-01-01T10:05:45.1844436+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,62],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 259.338/419.884/446.947 77.1/204.5/540.3
+steer blocked 167.591/253.7/298.875 51.3/96/595
+steer closest 314.897/380.984/441.941 81.2/178.7/622.6
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 217.344/329.106/380.366 67.1/267.1/2302.4
+fixed blocked 179.759/334.434/544.281 42.9/82.6/795.7
+fixed closest 199.684/253.163/274.509 53.5/105.6/1091.6
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,14,46],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 338.903/410.759/458.05 75.6/256.6/967.7
+stationary blocked 236.941/316.669/357.213 80.7/290.2/2202.6
+stationary closest 413.341/476.722/485.941 124.4/369.2/953.3
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,56,359],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 1318.444/1552.784/1627.291 400.2/804.7/2608.4
+steer blocked 858.694/1068.166/1094.6 239.1/407.3/1016.6
+steer closest 1658.753/2137.531/2402.403 503.4/750.6/1405.5
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 1248.425/1520.256/1695.272 370/562.3/1666
+fixed blocked 844.766/1152.594/1440.587 279.6/508.8/2413.5
+fixed closest 1226.756/1344.15/1480.391 333/501.4/883.1
+checksum 66206
+B2 precision 2027-01-01T10:05:59.9293462+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+B3 start 2027-01-01T10:06:13.7222401+05:30 Offline 0 61% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 31 636.86/831.56/851.59 145.9/266/2118 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 21 365.12/584.58/616.81 117.8/239/1125.9 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 42 2216.66/2462.39/2482.16 995.2/1755.6/4530.9 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 45 1407.44/1439.18/1471.79 471.5/798.1/12457.8 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 5014.03/5959.8/6273.79 1284.1/1862.8/4144.7 {"candidates":"163/163/163","tests":"1332/1332/1332","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 5483.3/6164.36/6248.46 1405.2/2250.2/10050 {"candidates":"163/163/163","tests":"1590/1590/1590","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 355.01/634.31/859.26 91/260.9/1313.6 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 677.39/945.26/1373.67 221.7/523.1/7228.5 {"candidates":"2/2/2","tests":"42/42/42","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 738.21/1417.21/2034.01 225.6/384.4/745.3 {"candidates":"2/2/2","tests":"48/48/48","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 809.54/942.86/1007.83 221/486.1/1181 {"candidates":"2/2/2","tests":"54/54/54","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+B3 tails 2027-01-01T10:06:41.6029577+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 125.523 build us 41095.5/56822.2/70201.8 heap/buffers KiB [ 4758, 436 ]
+ordinary acquire 17.515/30.957/78.567 15.542/5.063/74.542/0/0
+ordinary fit 42.958/94.989/95.768 3.833/3.708/0/0/1
+ordinary static 4.616/8.976/37.686 3.833/0/0/0/1
+ordinary sweep 5.227/10.839/12.58 5.854/0/0/0/1
+ordinary trace 48.704/73.069/158.815 0/0/1.938/0/1
+ordinary move 85.801/120.092/128.881 6.021/4.188/1.938/0/1
+ordinary six 569.416/763.172/863.169
+ordinary rail 27.937/34.948/35.135 42/0/0/4/0.464
+lower acquire 14.099/20.753/23.597 7.896/4.646/60.917/0/0
+lower fit 26.371/44.823/47.281 7.354/1.438/0/0/1
+lower static 5.72/6.338/11.539 7.354/0/0/0/1
+lower sweep 6.607/19.32/26.725 8.292/0/0/0/1
+lower trace 39.538/59.019/60.806 0/0/1.188/0/1
+lower move 68.047/102.677/105.454 8.292/1.521/1.188/0/1
+lower six 372.138/587.981/1253.897
+lower underside 36.307/47/48.862 22.271/0/0/10.917/0.626
+lower 16m 46.174/128.671/152.215 15.938/0/0/15.292/0.061
+lower turn 61.095/76.776/84.518 9.75/1.563/1.188/0/1
+embedded 16m 232.037/364.075/376.291 79 78 0
+cells/facets 1349 48564 first ms 232.563 build us 201264.1/272451.2/294650.4 heap/buffers KiB [ 24915, 2366 ]
+ordinary acquire 85.217/128.052/131.876 36.813/11.083/382.208/0/0
+ordinary fit 166.707/199.583/234.031 2.875/7.833/0/0/1
+ordinary static 16.119/43.929/47.744 2.875/0/0/0/1
+ordinary sweep 17.734/21.427/22.077 7.625/0/0/0/1
+ordinary trace 173.728/242.699/267.382 0/0/3.333/0/1
+ordinary move 343.243/367.046/423.518 8/9.021/3.333/0/1
+ordinary six 2036.109/3395.403/6440.916
+ordinary rail 88.905/106.344/124.917 167.313/0/0/8.542/0.464
+lower acquire 72.142/91.654/111.127 21.104/9.5/307.833/0/0
+lower fit 116.94/157.735/165.849 10.208/2.479/0/0/1
+lower static 10.337/13.954/75.91 10.208/0/0/0/1
+lower sweep 11.419/15.755/16.073 13.042/0/0/0/1
+lower trace 136.963/201.167/270.808 0/0/1.479/0/1
+lower move 222.571/253.011/267.376 13.042/2.708/1.479/0/1
+lower six 1353.334/1521.05/1620.887
+lower underside 81.898/88.143/95.55 46.292/0/0/22.375/0.626
+lower 16m 143.283/158.231/197.955 51.604/0/0/50.708/0.061
+lower turn 232.43/262.209/322.779 17.979/2.875/1.479/0/1
+embedded 16m 857.572/1052.497/1450.456 291 289 0
+checksum 533503.8041765529
+B3 bench 2027-01-01T10:07:09.7131891+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,62],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 243.938/369.588/371.341 80.8/149.1/596
+steer blocked 246.866/304.778/308.438 53.1/119.8/913.2
+steer closest 457.522/482.334/494.528 95.9/227.2/947.2
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 221.247/323.678/349.866 60.3/106.6/559.1
+fixed blocked 177.028/290.841/292.713 51.8/101.1/760.8
+fixed closest 263.406/317.234/329.806 67.5/141.3/590.9
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,14,46],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 420.806/475.784/531.291 118.1/253.8/937.6
+stationary blocked 283.053/323.831/353.794 77.4/151.6/959
+stationary closest 532.372/633.15/703.113 137.8/187.8/765.7
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,56,359],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 1308.856/1734.416/2714.491 405.4/640/1743
+steer blocked 810.269/865.759/1042.609 251/437.8/1622.7
+steer closest 2208.353/2730.828/2736.072 564.1/1018.9/11283.6
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 1227.028/1457.162/1757.612 434.2/1000.1/8533.1
+fixed blocked 831.816/884.316/1029.837 244.2/411.1/790.4
+fixed closest 1237.884/1525.791/1800.656 357.8/557.2/3436.5
+checksum 66206
+B3 precision 2027-01-01T10:07:25.4368600+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+C3 start 2027-01-01T10:07:25.7926348+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+541 ordinary clear 40 475.59/729.83/802.96 158.7/312.9/1034.7 {"candidates":"4/14/15","tests":"10/32/33","cells":"9/19/19","path":"2/3/3","intervals":"1/1/1"}
+541 lower clear 12 385.74/618.67/696.89 101.9/256.7/2641.6 {"candidates":"8/10/10","tests":"24/27/28","cells":"5/6/6","path":"1/2/2","intervals":"1/1/1"}
+1349 ordinary clear 42 2234.32/2826.08/2900.73 949.6/1490.6/4136.2 {"candidates":"0/29/34","tests":"0/53/60","cells":"19/44/45","path":"3/6/7","intervals":"1/1/1"}
+1349 lower clear 19 1413.62/1615.22/1616.29 417.6/681.7/1537.5 {"candidates":"13/16/16","tests":"33/38/40","cells":"8/9/9","path":"1/3/3","intervals":"1/1/1"}
+dense turn clear clear 0 3424.36/4445.71/5147.28 913.8/1337.1/10310.5 {"candidates":"163/163/163","tests":"278/278/278","cells":"88/88/88","path":"33/33/33","intervals":"9/9/9"}
+dense turn limit budget 0 3311.57/3778.11/3824.38 890.7/1233.5/3566.9 {"candidates":"163/163/163","tests":"274/274/274","cells":"83/83/83","path":"33/33/33","intervals":"11/11/11"}
+16m .2rad clear 0 369.28/644.26/717.71 92.1/265/1840.7 {"candidates":"0/0/0","tests":"0/0/0","cells":"6/6/6","path":"2/2/2","intervals":"1/1/1"}
+rotation -3.31 possible 0 675.91/1153.79/1866 194/356.6/3380.9 {"candidates":"2/2/2","tests":"16/16/16","cells":"30/30/30","path":"1/1/1","intervals":"29/29/29"}
+rotation -3.32 budget 0 730.19/869.67/988.04 223.7/360/2570.8 {"candidates":"2/2/2","tests":"20/20/20","cells":"32/32/32","path":"1/1/1","intervals":"31/31/31"}
+rotation -3.33 clear 0 752.51/856.74/861.52 233.5/372.7/4764.3 {"candidates":"2/2/2","tests":"22/22/22","cells":"36/36/36","path":"1/1/1","intervals":"31/31/31"}
+checksum 31808
+C3 tails 2027-01-01T10:07:50.3630840+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+v24.18.0 win32 10.0.26300 13th Gen Intel(R) Core(TM) i5-13500H
+cells/facets 541 8656 first ms 127.17 build us 45162.8/63338.4/66244.2 heap/buffers KiB [ 4770, 436 ]
+ordinary acquire 16.983/29.388/29.855 15.542/5.063/74.542/0/0
+ordinary fit 41.458/54.31/54.535 3.833/3.708/0/0/1
+ordinary static 3.681/4.945/5.911 3.833/0/0/0/1
+ordinary sweep 6.912/10.493/13.807 5.854/0/0/0/1
+ordinary trace 36.343/61.96/81.191 0/0/1.938/0/1
+ordinary move 85.785/89.909/152.719 6.021/4.188/1.938/0/1
+ordinary six 604.159/834.966/1097.684
+ordinary rail 20.505/28.818/31.453 42/0/0/4/0.464
+lower acquire 16.619/24.232/26.164 7.896/4.646/60.917/0/0
+lower fit 25.736/45.329/47.864 7.354/1.438/0/0/1
+lower static 3.733/4.808/7.434 7.354/0/0/0/1
+lower sweep 4.236/8.606/24.096 8.292/0/0/0/1
+lower trace 29.492/37.336/48.503 0/0/1.188/0/1
+lower move 59.623/68.133/68.372 8.292/1.521/1.188/0/1
+lower six 382.131/550.487/570.341
+lower underside 34.94/49.701/50.525 22.271/0/0/10.917/0.626
+lower 16m 38.375/57.831/58.859 15.938/0/0/15.292/0.061
+lower turn 74.049/95.44/103.454 9.75/1.563/1.188/0/1
+embedded 16m 182.944/306.816/358.081 79 78 0
+cells/facets 1349 48564 first ms 194.824 build us 207051.4/276925.7/291215.1 heap/buffers KiB [ 24915, 2366 ]
+ordinary acquire 78.916/87.614/90.076 36.813/11.083/382.208/0/0
+ordinary fit 222.478/253.61/254.679 2.875/7.833/0/0/1
+ordinary static 26.266/30.984/32.237 2.875/0/0/0/1
+ordinary sweep 21.671/31.49/36.987 7.625/0/0/0/1
+ordinary trace 162.282/182.963/188.943 0/0/3.333/0/1
+ordinary move 384.915/728.223/790.645 8/9.021/3.333/0/1
+ordinary six 2058.831/2203.163/2416.203
+ordinary rail 93.653/123.03/142.407 167.313/0/0/8.542/0.464
+lower acquire 90.549/110.258/142.085 21.104/9.5/307.833/0/0
+lower fit 144.232/163.544/169.826 10.208/2.479/0/0/1
+lower static 14.502/22.797/23.341 10.208/0/0/0/1
+lower sweep 15.508/23.648/23.89 13.042/0/0/0/1
+lower trace 135.458/157.786/159.051 0/0/1.479/0/1
+lower move 225.656/246.047/261.565 13.042/2.708/1.479/0/1
+lower six 1361.053/1426.059/1443.469
+lower underside 85.827/89.461/99.221 46.292/0/0/22.375/0.626
+lower 16m 136.424/143.209/148.023 51.604/0/0/50.708/0.061
+lower turn 230.118/250.481/265.98 17.979/2.875/1.479/0/1
+embedded 16m 733.156/788.378/1439.737 291 289 0
+checksum 533503.8041765529
+C3 bench 2027-01-01T10:08:18.3053539+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,4,32],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 235.969/346.063/452.394 56.8/142.4/516.5
+steer blocked 173.325/319.562/346.341 54/111.2/751.5
+steer closest 306.781/349.769/357.613 93.2/181.9/596.5
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+fixed free 212.5/289.781/343.344 63.2/135.1/650.4
+fixed blocked 161.663/186.119/219.925 37.9/70.4/423.2
+fixed closest 201.753/236.825/239.394 56.4/131.4/540
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,6,18],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+stationary free 332.022/395.388/397.847 75.5/187.3/586.4
+stationary blocked 204.562/264.2/278.166 60.8/177.8/565.4
+stationary closest 380.841/463.013/556.513 112.7/186.1/840.7
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,137],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+steer free 1420.553/1687.947/1827.65 375.7/555.1/1253.4
+steer blocked 823.925/976.434/1017.4 208.1/427.6/1020.1
+steer closest 1650.447/1781.984/1787.622 463/730.9/1599.3
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+fixed free 1326.341/1554.056/1636.731 353/575.6/1249
+fixed blocked 852.906/980.181/1007.338 216.9/402.6/2255.7
+fixed closest 1323.106/1527.494/1561.091 334.6/544.8/1596.2
+checksum 66206
+C3 precision 2027-01-01T10:08:32.8590388+05:30 Offline 0 60% Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
