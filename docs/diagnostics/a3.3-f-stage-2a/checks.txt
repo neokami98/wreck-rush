@@ -1,0 +1,83 @@
+PASS all 139 source entries, two append-only guides, brief and manifest
+100644 blob 9ddaff22291c37dba17f41791a3d8993b3f64d9f	index.html
+100644 blob 80be97609ee699ceb27897698510dbee7f19ed6d	js/config.js
+100644 blob be054050936b4edba9c91137d749ebfb123262c8	js/main.js
+100644 blob 2c9059a26cce2d027a8f7b56eeaa655b4549848b	tests/neon-loop-v4.json
+PASS syntax 14 checks.mjs chrome.mjs course.js drive.js escape.mjs pilot.mjs play.js preview.mjs proof.mjs routes.mjs scene.js smoke.mjs verify.mjs walls.mjs
+PASS baseline b9c1a02dc9502d6d87f589202665605a6c7c83ef 123 protected 121
+PASS boot js/main.js js/config.js js/maps/registry.js js/track.js js/maps/neon-loop.js js/maps/definition.js js/items.js js/car.js js/powerups.js js/modes/race.js js/modes/mp.js js/modes/mp-rules.js js/modes/ai.js js/net.js js/input.js js/hud.js js/render.js js/combat-view.js js/audio.js js/performance.js
+PASS syntax 83 [
+50 ms RTT, 5% loss per hop: guest mean 4.11 -> 0.07 m, hits agree
+150 ms RTT, 15% loss per hop: guest mean 6.52 -> 0.16 m, hits agree
+300 ms RTT, 30% loss per hop: guest mean 10.13 -> 0.92 m, hits agree
+slow @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.08 m (max 0.72), slow mean 0.20 m (max 1.15)
+nitro @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.00 m (max 0.01), nitro mean 0.17 m (max 2.82)
+strike @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.00 m (max 0.01), strike mean 0.09 m (max 1.40)
+slow @ 150 ms RTT, 30% loss/hop: prediction error base mean 2.45 m (max 7.90), slow mean 0.66 m (max 2.46)
+nitro @ 150 ms RTT, 30% loss/hop: prediction error base mean 0.33 m (max 1.28), nitro mean 0.37 m (max 2.62)
+strike @ 150 ms RTT, 30% loss/hop: prediction error base mean 0.33 m (max 1.28), strike mean 0.18 m (max 1.45)
+slow @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.15 m (max 1.38), slow mean 0.00 m (max 0.01)
+nitro @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.30 m (max 2.24), nitro mean 0.45 m (max 4.01)
+strike @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.30 m (max 2.24), strike mean 0.23 m (max 1.82)
+PASS net-sim
+PASS join-retry
+50 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+150 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+300 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+bolts speed-only time loss 0.298 s
+shockwave speed-only time loss 0.500 s
+missile speed-only time loss 0.814 s
+storm speed-only time loss 1.220 s
+mine speed-only time loss 1.260 s
+missile front, left, rear, right [loss s, lateral m] [[0.85,1.44],[0.808,3.13],[0.795,1.44],[0.808,-3.13]]
+bolts front, left, rear, right [loss s, lateral m] [[0.303,0.31],[0.292,0.66],[0.289,0.3],[0.292,-0.66]]
+mine front, left, rear, right [loss s, lateral m] [[1.301,1.68],[1.254,3.65],[1.238,1.68],[1.254,-3.65]]
+shockwave front, left, rear, right [loss s, lateral m] [[0.747,0.15],[0.494,9.45],[0.241,0.15],[0.494,-9.45]]
+storm front, left, rear, right [loss s, lateral m] [[1.23,0.41],[1.23,0.88],[1.23,0.41],[1.23,-0.88]]
+50 ms one-way R2 health [65,75] / [65,75], retries 3
+150 ms one-way R2 health [65,75] / [65,75], retries 3
+300 ms one-way R2 health [65,75] / [65,75], retries 3
+PASS combat
+50 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+150 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+300 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+PASS ai
+PASS performance
+PASS track-definitions
+PASS track-geometry
+PASS track-curves
+PASS track-junctions
+PASS track-surface
+PASS surface-validity
+PASS surface-reference
+PASS deck-validity
+PASS deck-query
+PASS deck-reference
+PASS body-fit
+PASS body-motion
+PASS body-reference
+PASS body-audit
+PASS body-precision
+PASS body-hull
+PASS body-turns
+PASS body-prefilter
+PASS body-custom
+PASS grounded-driving
+PASS 6 traversals + 4 fleets, exact archived totals and digests
+PASS grounded-routes
+PASS intent-core
+PASS intent-replay
+PASS intent-bridge
+PASS suites 29
+PASS exact LF suffix A3.2 9b030fc97e0032dfbe3f64dc3ce78dcfdd758751a48359df368a8c5e8bd167cd
+{
+  cells: 610,
+  length: 1068.9753530834005,
+  contacts: 41,
+  tick: 240,
+  travel: 54.02599436142464
+}
+PASS proof 167 aa3a4a7d2292a1d90dfcb68930a334e8a95fe5b631e1c9ffabbb77971fdfcfe0
+PASS escape 11 82c0daa726e0b8207105fe4e43644451ec052c6fe7b51c1f2bfa0e32db833373
+PASS walls 270 0429eef1535b90f3d94680a261b4c55ab9c98ab68b99ce479c4c1f426d3fdb3f
+PASS routes 138 163a6b08bd225b327e180f8a7d7faf5bca5905cbe2a4eb092651c1e14ef30dff
