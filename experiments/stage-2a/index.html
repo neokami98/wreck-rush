@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Switchglass | Stage 2A</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none}
+body{margin:0;background:linear-gradient(#100e30,#44396b 24%,#e48990 42%,#2a214c 46%,#0c1229 100%);color:white;font:13px system-ui;overflow:hidden}
+body{min-height:100vh}
+canvas{position:fixed;width:100%;height:100%}
+header,nav,footer,#pads{position:fixed;display:flex;gap:6px}
+header{left:14px;top:12px;flex-direction:column;align-items:flex-start;pointer-events:none}
+b{color:#ffcb81;letter-spacing:.04em;font-size:12px}
+strong{font-size:20px;letter-spacing:.17em}
+pre,button,b,footer{background:#090e24e6;border-radius:6px;padding:7px 10px;margin:0}
+pre{color:#c5fffa;font:12px/1.42 monospace;white-space:pre-wrap}
+button{border:1px solid #9cdfff80;color:white;font:bold 13px system-ui;cursor:pointer;min-height:39px}
+button:active,button.on{background:#72ffdb;color:#0e1732}
+nav{right:14px;top:12px}
+footer{bottom:12px;left:50%;transform:translateX(-50%);text-align:center;width:max-content;max-width:50%;font-size:12px}
+#pads{inset:auto 14px 14px;pointer-events:none}
+#pads button{min-width:64px;height:59px;pointer-events:auto;font-size:19px}
+#pads button:last-child{margin-left:auto;font-size:14px}
+@media(max-height:480px),(max-width:760px){strong{display:none}pre,footer,b{font-size:10px;padding:4px 6px}button{font-size:11px;padding:5px}#pads button{min-width:46px;height:44px}header{left:6px;top:6px}nav{right:6px;top:6px}footer{max-width:46%}}
+</style>
+<canvas></canvas>
+<header><strong>SWITCHGLASS</strong><b>EXPERIMENTAL — Stage 2A / not live game.</b><pre>Checking road…</pre></header>
+<nav><button id="tour">Auto drive</button><button id="pause">Start</button><button id="reset">Restart</button></nav>
+<footer>Auto throttle · ← → / A D steer · ↓ / Space brake, hold to reverse · Steer + brake to drift · P pause · R restart</footer>
+<div id="pads"><button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button><button data-key="Space">BRAKE</button></div>
+<script type="module" src="./play.js"></script>
+</html>

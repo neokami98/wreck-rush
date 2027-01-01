@@ -1,0 +1,10 @@
+2027-01-02T03:03:18.4475035+05:30
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+
+PowerLineStatus    : Offline
+BatteryLifePercent : 0.79
+2027-01-02T03:03:36.1438382+05:30
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+
+PowerLineStatus    : Offline
+BatteryLifePercent : 0.79
