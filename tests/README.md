@@ -198,3 +198,21 @@ Candidate FINISH runs also log host finish events in order and compare IDs, plac
 Layout now exercises normal and large pads independently for each firing mode, with a selected Shockwave and a projected Driver wheel rim check. It also tests text focus, touch scrolling, warning priority over the hint, held steering and a pending trigger during fullscreen. Feedback deliberately blocks main.js until the real loading fallback appears, then checks removal and three pause/restart cycles with pending wreck audio. Allow the extra nine seconds.
 
 Controls also checks clustered markers across the lap line, shared tire geometry with independent transforms, and wheel matrices against the original pivot and spin. Online checks Repair on both the reliable and movement paths. Mixed snapshots sample movement, so an update can be in flight. On a difference the harness prints reliable health and asserts agreement on another sample 250 ms later. A mixed FINISH run additionally compares each racer's entire ordered health history on both clients, retained before results reset combat. Keep this check separate from the matched timing runs.
+
+## A3.2 driving intent
+
+[API and limitations](../docs/tracks.md#a32-driving-intent) · [Verification](../docs/reports/v0.7.0-a3.2-codex.md) · [Evidence](../docs/diagnostics/a3.2/)
+
+From the repository root on Node 24 run the following sequentially. The first command includes all three new correctness suites. It checks normalized working files and Git entries against b9c1a02, walks the 20 boot modules, checks syntax including the C2 driver, runs the prior 24 suites with literal body-precision --gate and both A3.1 suites, and compares all ten route outputs to the archive. A VM experimental warning is expected. No browser or server required.
+
+```powershell
+node --experimental-vm-modules tests/intent-checks.mjs
+node tests/intent-bench.mjs
+node tests/intent-bench.mjs --reverse
+```
+
+To isolate a failure run node tests/intent-core.mjs, node tests/intent-replay.mjs or node tests/intent-bridge.mjs. The oracle validates the LF Git blob of car.js and both unique insertion points before loading separate Node instances. No tracked source is rewritten. Compare records in the final section of checks.txt. Inputs are deterministic from grid index, tick and the explicit phase formula in intent-stream.mjs. No random seed. Each trace uses 1040 × 6 ticks. Replay hashes canonical JSON in actor order per tick including entry, controls, context, candidate state, request and event. Grouping is 1, 2, 8 and repeating 8/2/1/4/3. The latter three reorder actors. The full legacy trace has real walls. The independent prefix chain deliberately has none.
+
+The bridge places each original world heading and velocity frame at a trusted independent pose. It checks each denial separately. For timing only, supplement each incompatible row with that actor's legal tick-zero sample at the same location, separately relocated. The two measured paths receive identical legal proposals. Check fixture digests against the proof and capture hashes between runs.
+
+Run timing alone. Log powercfg /getactivescheme, PowerStatus and background load before and after each process. JSON lines give ms, nearest-rank median/p95/p99/max, strict counts above .25/.5/2/4/16⅔ ms and zero-based peak indices. Raw arrays and block means follow path order. Five warm and twenty scored blocks of 52 groups alternate path order. Reverse swaps scenario, fixture and path order. Singles use the same rows one by one. Sum2 and sum8 are non-overlapping sums of consecutive timed groups. PairedDelta uses first minus second mean within each scored block. Preloading legacy cars, independent placement, output comparisons and hashes are outside timers. The timed prefix only returns before walls. It lacks validation and separate intent publication. No integrated frame or release claim.

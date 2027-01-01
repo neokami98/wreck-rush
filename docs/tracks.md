@@ -240,3 +240,33 @@ Call `createGroundedDriving(data)` once per validated schema 5 course. Construct
 - tests includes endpointTests and executed SAT. turnVisits includes aabbSkips. Count rotating SAT as turnVisits minus aabbSkips and charged primitive visits as tests plus aabbSkips. visits counts support visits, intervals the evaluated motion intervals and traceCount the reported trace records, possibly partial. Null counters mean unavailable. Existing bounds above remain unchanged.
 
 A future authorized split of Car.step could stage steering, timers, grip, travel direction, kick and shove before its direct displacement, then submit that velocity and signed yaw change here. Only a verified commit could feed history and station. Current planar projectInto, rail clamping, rebound, separation and settle cannot correct a spatial pose afterwards. Any slide, steering retention or recoil needs its own safe motion design. A race controller must independently authorize checkpoint or respawn targets and credit. No occupancy, car-to-car, airborne, suspension or live AI guarantee. Schemas 2/3 keep their independent acquire/follow and branch contracts. No schema 5 mouth or cross-schema transfer. Boot, game controls, frame accumulator, records and runtime tuning stay unchanged.
+
+## A3.2 driving intent
+
+[Isolated calculation](../js/driving-intent.js) · [Proof and timing commands](../tests/README.md#a32-driving-intent) · [Verification](reports/v0.7.0-a3.2-codex.md)
+
+Create one `DrivingIntent` per stream. Call `compute(state, input, dt, context)` synchronously. Only the returned status `staged` makes `result` available. Check its `domain` separately. No import from the playable game. No assignment to a Car, position, projection, history, station, ownership, movement, health or clock.
+
+Use plain own data properties, no extra keys, prototypes other than Object.prototype or null, proxies, accessors, reentry or custom configuration. Constants come from default CONFIG at module load. All numbers must be finite. Use exactly CONFIG.physics.step in seconds. The complete flat state and returned `next` have these fields.
+
+| Fields | Meaning |
+|---|---|
+| yaw, travel, speed, steer | Unwrapped nose and travel radians, signed tyre m/s and smoothed steering in [−1,1]. |
+| drifting, driftTime, boostTime, nitroTime | Boolean drift state and nonnegative seconds. |
+| slowShare, slowTime, catchUpShare, attackProtect | Slowdown fraction [0,1], remaining seconds, caller catch-up [0,.1], remaining attack protection seconds. |
+| bargeX, bargeZ, kickX, kickZ | World X/Z velocity components in m/s. |
+| pendingX, pendingZ, pendingSpeed, kickTime, railRecovery | Pending world and longitudinal velocity changes in m/s, remaining impulse and alignment seconds. |
+| braking, coasting, reverseHeld, stillTime, longAccel | Three booleans, nonnegative reverse delay elapsed in seconds and longitudinal m/s². Braking, coasting and longAccel are overwritten each tick. |
+| wrecked | Required boolean caller guard. True includes the respawn wait and is refused. |
+
+Every timer is nonnegative. Finite stress inputs are useful for differential tests. Validation does not certify reachability. Supply an input object with optional normalized steer [−1,1] and boolean brake and coast. Omitted values default to zero, false and false. Both flags may be true. For positive entry railRecovery supply `context = {tx,tz}` from the previous legacy projection. When supplied, the finite tangent must have length one within 1e−12. Its source is trusted. This check cannot authenticate ground. No context is needed otherwise.
+
+The caller selects active drivers, supplying coast on finish. Host and local fixed steps use the current controls and any effects already applied. Status decrements slowTime and attackProtect before steering, drift hysteresis, reward and cap selection. The larger burst wins. Brake, reverse, coast, cap handling and timers precede heading and grip. Drifting reserves drift boost while Nitro keeps ticking. Stage 4 includes any alignment toward the prior tangent or its opposite. Pending knock and velocity decay precede the stage 6 request. Tiny kick removal can also clear recovery. Barge decays **after** use. The only candidate event is boolean driftBoost on this release tick. No events are emitted.
+
+A staged result has `vx,vz` in world m/s including tyre, updated kick and pre-decay barge, `heading` in [−π,π) from atan2(sin,cos), `delta` in signed shortest radians from the raw heading change and `yawRate = delta/dt` in rad/s. Forward is (sin yaw,cos yaw), right (−cos yaw,sin yaw). Right steer reduces forward yaw and increases reverse yaw. Add each velocity times dt to its starting coordinate exactly once. Compare angles modulo 2π allowing 1e−12 rad for a wrap and rate round trip. Preserve raw yaw and travel in next. No final legacy vx/vz, slip, stage 7 wall correction or stage 8 progress enters the calculation.
+
+Private draft storage and two alternating result buffers are reused. Treat results as borrowed read-only data. The latest successful next may directly seed the following isolated calculation. Copy any result needed past another success. An older buffer due for overwrite cannot serve as state. On invalid-step, invalid-state, wrecked, invalid-input, invalid-tangent, invalid-result or unexpected invalid, result is null and the previous successful data stays untouched. Never use retained data as a new success.
+
+The unchanged adapter checks the original request. Domain compatible means magnitude ≤104.6 m/s and absolute rate ≤3.124 rad/s. Domain velocity, rate or both retains every original value outside those bounds. An adapter refusal spends no tick. A valid held tick spends one, moves zero and retains its pose and token. Only a clear move commits spatial state. A proposal never awards credit. Reconciliation of staged dynamics after a refusal or stop needs separate approval. No clamps, retries, alternate authority or implied wall feedback.
+
+In the game, updateHealth handles protectTimer and respawn separately after driving. Bot rules advance before contact resolution, local racing checks contacts before race progress. Contact can schedule knock. Combat updates catch-up and hits, with applyHit before reactToAttack. Nitro activation can already be present on entry. These are caller inputs to the next calculation. Remote prediction also has partial time steps outside this proof. No event policy, damage confirmation, AI or network changes.

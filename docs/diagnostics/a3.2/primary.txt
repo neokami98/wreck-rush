@@ -1,0 +1,24 @@
+2027-01-01T14:48:41.6206076+05:30
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+
+PowerLineStatus     : Online
+BatteryChargeStatus : Low, Charging
+BatteryLifePercent  : 0.27
+chrome 20
+codex 2
+explorer 1
+msedge 5
+msedgewebview2 19
+node 1
+2027-01-01T14:48:57.9119747+05:30
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+
+PowerLineStatus     : Online
+BatteryChargeStatus : Low, Charging
+BatteryLifePercent  : 0.28
+chrome 20
+codex 2
+explorer 1
+msedge 5
+msedgewebview2 19
+node 1
