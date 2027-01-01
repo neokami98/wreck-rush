@@ -140,6 +140,23 @@ With the Chrome setup below, run `node tests/browser.mjs track`. It seeds an exi
 
 For default Medium completion set DEFAULT_AI=1, FINISH=1, MONITOR=1, REPEAT=1 and WINDOWS=high,low for `node tests/browser.mjs solo 25`. Clear the overrides afterwards. Use the normal seeded Hard run for matched measurements.
 
+## A3.1 grounded driving
+
+[Contract](../docs/tracks.md#a31-grounded-driving) · [Report](../docs/reports/v0.7.0-a3.1-codex.md). Use Node 24 from the repository root. Run the 18 suites above, four A2C.3 precision commands including literal --gate, then body-prefilter and body-custom from C1 in this checkout. Historical comparison exports and Chrome are outside this isolated check. Include the archived C2 diagnostics driver in the syntax sweep.
+
+```powershell
+$files=@((Get-ChildItem js,tests,docs -Recurse -File -Include *.js,*.mjs)); foreach($file in $files) {node --check $file.FullName; if ($LASTEXITCODE) {throw $file.Name}}; Write-Output "PASS syntax $($files.Count)"
+node tests/grounded-driving.mjs
+node tests/grounded-routes.mjs
+node --expose-gc tests/grounded-bench.mjs
+# One bounded reverse-order repeat for noisy evidence
+node --expose-gc tests/grounded-bench.mjs --reverse
+```
+
+Run the timing commands alone. Record power, processes and environment at the boundaries. No browser, other workload or profiler. The API suite includes a real 31-interval turn stop and a test-only altered height using a Node import hook. The route suite generates steering from committed poses, checks direct solver and fit parity, then replays all four six-actor streams with changed order. Seed 3101 sets phase offsets. Compare SHA256 of actor index and flat snapshot JSON at each tick in canonical order. Owner identity is checked separately. Near denotes outward and inward lateral pulses in two lanes.
+
+Timing JSON lines give ms throughout. Each scored run uses the same starts and ordered inputs on both paths, 260 warm groups then 21 alternating paired blocks of 52 groups and 16 paired blocks of 128 separate single calls from the start. Reverse swaps fixture, workload and within-pair order. The solver-only path receives the exact stored arguments for move. The bridge includes integration, solver, metadata and state updates. Look-ahead, equality checks, hashing and snapshots stay outside timers. Raw arrays follow each summary in stream order. ms arrays are nearest-rank median/p95/p99/max, over counts strict >2/3/4/16⅔ ms and peak is a zero-based sample index. Means list bridge then solver, pairedDelta summarizes within-block mean differences. Build, six placements, first six steps and approximate post-GC retained heap/ArrayBuffers in KiB are separate. No forced GC in hot loops.
+
 ## Chrome
 
 The harness intercepts static requests in isolated contexts. It reads the game from the current working directory and uses the pinned CDN scripts. For offline runs set WR_THREE and WR_PEER to absolute paths to identical local three.module.js (0.170.0) and peerjs.min.js (1.5.5). No local server is required. Local Playwright routes exchange PeerJS signalling messages. Allow native WebRTC between contexts. Chrome can still send STUN requests. Run one profile at a time.
