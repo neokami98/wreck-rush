@@ -1,0 +1,259 @@
+tests/net-sim.mjs
+50 ms RTT, 5% loss per hop: guest mean 4.11 -> 0.07 m, hits agree
+150 ms RTT, 15% loss per hop: guest mean 6.52 -> 0.16 m, hits agree
+300 ms RTT, 30% loss per hop: guest mean 10.13 -> 0.92 m, hits agree
+Wall squeeze: stayed inside, escaped, minimum 26.1 m/s
+slow @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.08 m (max 0.72), slow mean 0.20 m (max 1.15)
+nitro @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.00 m (max 0.01), nitro mean 0.17 m (max 2.82)
+strike @ 50 ms RTT, 30% loss/hop: prediction error base mean 0.00 m (max 0.01), strike mean 0.09 m (max 1.40)
+slow @ 150 ms RTT, 30% loss/hop: prediction error base mean 2.45 m (max 7.90), slow mean 0.66 m (max 2.46)
+nitro @ 150 ms RTT, 30% loss/hop: prediction error base mean 0.33 m (max 1.28), nitro mean 0.37 m (max 2.62)
+strike @ 150 ms RTT, 30% loss/hop: prediction error base mean 0.33 m (max 1.28), strike mean 0.18 m (max 1.45)
+slow @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.15 m (max 1.38), slow mean 0.00 m (max 0.01)
+nitro @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.30 m (max 2.24), nitro mean 0.45 m (max 4.01)
+strike @ 300 ms RTT, 30% loss/hop: prediction error base mean 0.30 m (max 2.24), strike mean 0.23 m (max 1.82)
+PASS
+tests/join-retry.mjs
+Join retry/cancel: 60 s budget (3 x 20 s), clean teardown, immediate cancel, not-found fails fast — ok
+Joins, signalling, ICE, Away, resume barrier, interruption, rematch and timeouts passed.
+PASS
+tests/combat.mjs
+Inventory, pursuit, straight shots, mine interception, Shield, wreck, finish, leave and reset passed.
+50 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+150 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+300 ms one-way, fast loss 144/480 retries 2 both peers [65,65]
+Caps: clean 35.97, drift boost 47.90, Nitro 53.00, both 53.00 m/s
+bolts speed-only time loss 0.298 s
+shockwave speed-only time loss 0.500 s
+missile speed-only time loss 0.814 s
+storm speed-only time loss 1.220 s
+mine speed-only time loss 1.260 s
+missile front, left, rear, right [loss s, lateral m] [[0.85,1.44],[0.808,3.13],[0.795,1.44],[0.808,-3.13]]
+bolts front, left, rear, right [loss s, lateral m] [[0.303,0.31],[0.292,0.66],[0.289,0.3],[0.292,-0.66]]
+mine front, left, rear, right [loss s, lateral m] [[1.301,1.68],[1.254,3.65],[1.238,1.68],[1.254,-3.65]]
+shockwave front, left, rear, right [loss s, lateral m] [[0.747,0.15],[0.494,9.45],[0.241,0.15],[0.494,-9.45]]
+storm front, left, rear, right [loss s, lateral m] [[1.23,0.41],[1.23,0.88],[1.23,0.41],[1.23,-0.88]]
+missile line s, 95% speed s, peak m, rail ticks 1.55 3.13 2.53 0
+bolts line s, 95% speed s, peak m, rail ticks 0.47 2.08 0.52 0
+mine line s, 95% speed s, peak m, rail ticks 1.97 3.65 3.06 0
+shockwave line s, 95% speed s, peak m, rail ticks 1.63 2.62 7.43 1
+storm line s, 95% speed s, peak m, rail ticks 0.83 4.15 0.71 0
+Shockwave shove displacement 9.12 m (free), rail clamp 7.92 m
+Catch-up: 0% at 25 m, 5% at 87.5 m, 10% at 150 m; top 39.57 m/s
+Items, Storm, race rules, prediction and test-mode targets passed.
+50 ms one-way R2 health [65,75] / [65,75], retries 3
+150 ms one-way R2 health [65,75] / [65,75], retries 3
+300 ms one-way R2 health [65,75] / [65,75], retries 3
+PASS
+tests/ai.mjs
+Human slots, grid, racer IDs, colours, masks, standings and rematch passed.
+Contact checkpoint, finish, reverse and order passed.
+easy 100 {"times":[183.67],"wall":0,"brake":613,"drift":1894,"boost":1374,"cut":0,"passes":0,"battles":0,"back":0,"wreck":0,"fired":[],"slots":[]}
+easy 537 {"times":[188.13,184.05,185.08,192.3,186.3],"wall":0,"brake":3215,"drift":10153,"boost":7873,"cut":1472,"passes":23,"battles":941,"back":47,"wreck":6,"fired":["missile","mine","bolts","nitro","repair","storm","shield","shockwave"],"slots":[0,2,1]}
+easy 101 {"times":[185.53,183.55,185.92,187.4,181.23],"wall":0,"brake":3155,"drift":10756,"boost":8346,"cut":510,"passes":14,"battles":991,"back":35,"wreck":3,"fired":["shield","missile","bolts","mine","nitro","repair","storm","shockwave"],"slots":[0,1,2]}
+easy 902 {"times":[181.35,182.97,179.55,183.45,184.15],"wall":0,"brake":3261,"drift":10973,"boost":8137,"cut":1759,"passes":13,"battles":736,"back":33,"wreck":3,"fired":["mine","missile","bolts","nitro","shield","repair","storm","shockwave"],"slots":[0,1,2]}
+medium 100 {"times":[175.62],"wall":0,"brake":316,"drift":1998,"boost":1372,"cut":495,"passes":0,"battles":0,"back":0,"wreck":0,"fired":[],"slots":[]}
+medium 537 {"times":[170.7,175.45,172.28,171.45,177.05],"wall":0.02,"brake":2091,"drift":10816,"boost":8313,"cut":4775,"passes":16,"battles":533,"back":47,"wreck":3,"fired":["missile","bolts","nitro","repair","mine","shockwave","storm","shield"],"slots":[0,1,2]}
+medium 101 {"times":[168.58,175.6,173.58,172.08,169.35],"wall":0,"brake":2031,"drift":10988,"boost":7760,"cut":5199,"passes":18,"battles":711,"back":43,"wreck":3,"fired":["missile","shield","bolts","mine","nitro","storm","repair","shockwave"],"slots":[0,1,2]}
+medium 902 {"times":[169.92,174.3,170.58,171.5,171.63],"wall":0,"brake":1860,"drift":10824,"boost":8206,"cut":3808,"passes":14,"battles":690,"back":51,"wreck":2,"fired":["missile","nitro","bolts","shockwave","storm","shield","repair","mine"],"slots":[0,1,2]}
+hard 100 {"times":[166.22],"wall":0.02,"brake":148,"drift":1818,"boost":1931,"cut":1458,"passes":0,"battles":0,"back":0,"wreck":0,"fired":[],"slots":[]}
+hard 537 {"times":[174.73,176.03,169.33,165.58,172.08],"wall":0.03,"brake":1775,"drift":9691,"boost":8153,"cut":5673,"passes":24,"battles":514,"back":51,"wreck":6,"fired":["missile","mine","bolts","nitro","repair","shockwave","storm","shield"],"slots":[0,1,2]}
+hard 101 {"times":[166,164.32,166.27,170.9,169.05],"wall":0.02,"brake":1107,"drift":10318,"boost":9051,"cut":7078,"passes":14,"battles":601,"back":60,"wreck":5,"fired":["missile","shield","bolts","nitro","mine","repair","storm","shockwave"],"slots":[0,1,2]}
+hard 902 {"times":[174.33,169.32,167.02,173.2,168.6],"wall":0.02,"brake":1158,"drift":10254,"boost":9068,"cut":6829,"passes":16,"battles":676,"back":54,"wreck":5,"fired":["missile","mine","bolts","nitro","repair","shockwave","storm","shield"],"slots":[0,1,2]}
+50 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+150 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+300 ms mixed health 70,85,85,70,70,100 both peers, movement loss 144 / 480
+Mixed pickup contest and protected AI respawn passed.
+Main [ '59.983', '59.417', '59.433' ] wall 0
+Shortcut [ '57.250', '56.667', '56.683' ] wall 0
+PASS
+tests/performance.mjs
+Timing, rolling percentiles, full-run totals, gap exclusion and reset passed.
+PASS
+tests/track-definitions.mjs
+v0.6.5 definition, record key, samples, projections, grids, lines and pickups match
+Independent registries, minimal routes, optional fields and exact endpoints passed
+Malformed, degenerate, unsupported and out-of-bounds inputs rejected without polluting lookup
+PASS
+tests/track-geometry.mjs
+Planar lengths, frames, signed offsets, anchors, taper, wrap and endpoints passed
+4000 exhaustive nearest comparisons passed, seed 537
+34782 bidirectional steps vs exhaustive route distance, lateral sweeps, stops, gap and independent states passed
+Both rails, footprint correction, 400 slides, 60 Hz impacts, grazing, outside starts and gap CCD passed
+1500 swept reference comparisons passed, impacts 911
+Invalid topology, seam, 3D, bounds, atomic construction and independent data passed
+PASS
+tests/track-curves.mjs
+256 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.025, 0.00754391, 0.00809375, 0.00000891, 0.01421456, 0.01415246 ]
+512 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.005, 0.00189006, 0.00202736, 0.00000223, 0.00355365, 0.00354587 ]
+128 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.025, 0.00400613, 0.00622265, 0.00003558, 0.00758105, 0.00751502 ]
+256 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.005, 0.00100585, 0.00155928, 0.00000891, 0.00189528, 0.00188699 ]
+392 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.025, 0.01675492, 0.0177178, 0.00158682, 0.02435124, 0.02964125 ]
+823 cells, tolerance/centre/edge/angle(rad)/arc deficit/map max [ 0.005, 0.00344621, 0.00382113, 0.00038885, 0.00577896, 0.00643245 ]
+Smooth strip convergence, forward/reverse, gap sweeps and rejection passed
+PASS
+tests/track-junctions.mjs
+rise/main/branch/walls 0 440 76 980
+rise/main/branch/walls 23 440 68 982
+rise/main/branch/walls 65 440 74 1010
+{
+  steps: 23922,
+  maxStep: 0.2676773868304281,
+  hits: 1616,
+  worst: 9.082734564458406e-13,
+  recovered: 1929,
+  tips: 6
+}
+Disconnected, seam, reversed, degenerate, touching and undeclared joins rejected
+PASS
+tests/track-surface.mjs
+Spatial guide, open endpoints, wraps, reuse and winding passed 1844.7813706231034 647 10352 0.024994086391208814
+PASS
+tests/surface-validity.mjs
+Limits, projection, old schema boundaries and 51 invalid surfaces passed
+Seed 4613 exhaustive projection parity 58 clear 42 overlapping
+PASS
+tests/surface-reference.mjs
+{"knots":5,"tol":0.025,"cells":128,"length":403.05057,"bound":0.016754724,"centre":[1024,0.0043538131,0.002358217],"edges":[2048,0.0053574497,0.0025288011],"inside":[2048,0.0055883954,0.003891384],"angle":[2048,0.034348465,0.013803093],"deficit":0.0011280264,"mapping":0.0011230653,"frame":1.4304896e-16,"maxGrade":0.14926938,"maxBank":0.26}
+{"knots":5,"tol":0.005,"cells":256,"length":403.05142,"bound":0.0038695068,"centre":[2048,0.0010943828,0.0005895763],"edges":[4096,0.0013523108,0.00063225075],"inside":[9216,0.00133479,0.00091712981],"angle":[9216,0.033888451,0.01325428],"deficit":0.00028202357,"mapping":0.00028140378,"frame":1.777224e-16,"maxGrade":0.14926993,"maxBank":0.26}
+{"knots":4,"tol":0.025,"cells":256,"length":629.16834,"bound":0.023083134,"centre":[2048,0.0083999106,0.0055541969],"edges":[4096,0.0089676872,0.005568471],"inside":[4096,0.010153118,0.008286921],"angle":[4096,0.018325338,0.0063149273],"deficit":0.015813536,"mapping":0.015744705,"frame":5.0344054e-16,"maxGrade":0.072426407,"maxBank":0.2}
+{"knots":4,"tol":0.005,"cells":952,"length":629.18278,"bound":0.00499827,"centre":[7616,0.0018243584,0.00049387551],"edges":[15232,0.0019464982,0.00049511198],"inside":[34272,0.0020725036,0.00084380741],"angle":[34272,0.018389511,0.0061365369],"deficit":0.0013757746,"mapping":0.0013746966,"frame":5.0819997e-16,"maxGrade":0.072426407,"maxBank":0.2}
+{"knots":24,"tol":0.025,"cells":647,"length":1844.7814,"bound":0.024994086,"centre":[5176,0.014717639,0.003941875],"edges":[10352,0.016210384,0.004029192],"inside":[10352,0.016016493,0.0057994898],"angle":[10352,0.035695061,0.0070281106],"deficit":0.0093090342,"mapping":0.019319072,"frame":1.3805435e-15,"maxGrade":0.16148295,"maxBank":0.26461798}
+{"knots":24,"tol":0.005,"cells":1448,"length":1844.7886,"bound":0.004998955,"centre":[11584,0.003243201,0.00077441703],"edges":[23168,0.0035293054,0.00079156804],"inside":[52128,0.0033214326,0.0011413273],"angle":[52128,0.035303818,0.0068141605],"deficit":0.002031677,"mapping":0.0037060446,"frame":1.4033044e-15,"maxGrade":0.16148297,"maxBank":0.26461798}
+{"knots":128,"tol":0.025,"cells":806,"length":1844.9192,"bound":0.024977451,"centre":[6448,0.01026719,0.0027009276],"edges":[12896,0.013152788,0.0033112179],"inside":[12896,0.012688622,0.0044313002],"angle":[12896,0.033071222,0.0069309062],"deficit":0.0066539878,"mapping":0.011541121,"frame":9.373586e-15,"maxGrade":0.16173961,"maxBank":0.2699982}
+{"knots":128,"tol":0.005,"cells":1740,"length":1844.9244,"bound":0.0049976695,"centre":[13920,0.0023351216,0.00057063379],"edges":[27840,0.0030243483,0.00069448488],"inside":[62640,0.0028096006,0.00093794972],"angle":[62640,0.03475518,0.0068738445],"deficit":0.0014726732,"mapping":0.0028030911,"frame":9.373586e-15,"maxGrade":0.16173961,"maxBank":0.2699982}
+Matched flat A2B and spatial cells, length delta, worst difference 256 256 1.1368683772161603e-13 1.9042677881852507e-13
+Seed 9017 4096 interior/diagonal samples, worst m, peak bilinear component difference m 0.017261769924085655 0.012902676476029622
+PASS
+tests/deck-validity.mjs
+Strict parity, crossing proof, 24 invalid edits, intersection and threshold passed 541 8656 { cellPairs: 4, exactPairs: 476, contacts: 294 } {
+  id: 'ribbon',
+  thickness: 0.5,
+  headroom: 3,
+  margin: 0.25,
+  upper: [ 5, 7 ],
+  lower: [ 17, 19 ],
+  upperFace: 2161,
+  lowerFace: 6593,
+  x: 9.627743302866845,
+  z: -0.9564182345601346,
+  gap: 7.563810334167,
+  residual: 3.813810334167
+}
+Three crossings, stack, pinch, fold, budget rejection and accepted control { cellPairs: 1802, exactPairs: 19890, contacts: 11152 }
+PASS
+tests/deck-query.mjs
+Acquisition, strict edge ties, invalid tokens and six bidirectional traversals passed 4869 vertices
+PASS
+tests/deck-reference.mjs
+Seed 27183 analytical + random 1446 561 194 max gap error 3.552713678800501e-15
+Original vertex minimum vs clipped 8.447860865447833 7.563810334167
+Original vertex minimum vs clipped 8.447874959219916 7.563810334167662
+Original vertex minimum vs clipped 8.447860865447836 7.563810334167
+Exhaustive cells, pairs, facet tests, maximum gap error 976498 24 6144 3.490541189421492e-13
+Seed 27183 5120 interiors, exhaustive columns 240 max xyz/s/u/lateral/normal [
+  3.150582065370831e-12,
+  3.240074875066057e-12,
+  9.237055564881302e-14,
+  4.9649173661237e-13,
+  0
+]
+PASS
+tests/body-fit.mjs
+Flat, rails, deck ownership, overhead and 1623 varied fits, peak rise 0.31892163320857203
+Interior crest above all four corners and centre passed
+PASS
+tests/body-motion.mjs
+Sweeps, atomic turns, two laps 818 segments 3004 facet intervals 3246 exact edge traces
+Analytical incline, opposing rails and tolerance controls passed
+Subnormal displacements and embedded move diagnostics passed
+PASS
+tests/body-reference.mjs
+Independent feasibility, candidate sets and interval paths, seed 38819 {
+  tests: 1200,
+  scanned: 24283200,
+  candidates: 33849,
+  clear: 627,
+  embedded: 299,
+  hit: 274,
+  ambiguous: 74,
+  worstTime: 5.551115123125783e-16,
+  widest: 3.57791203331459e-8,
+  valid: 753,
+  off: 447,
+  intervals: 12170,
+  worstY: 1.3322676295501878e-14
+}
+Candidate saturation and scratch recovery passed
+Yaw true blocked, conservative rejections, accepted 135 2 263
+Shallow crossings, maximum t and height errors 4327 1.1102230246251565e-16 1.7763568394002505e-15
+12 dense walk budget stops and 48 accepted subdivisions
+PASS
+tests/body-audit.mjs
+central {"attempts":2000,"blocked":0,"clear":2000,"accepted":2000,"falseReject":0,"falseClear":0,"rejectionStatus":{},"maxClearanceRejected":0}
+near-rail {"attempts":2000,"blocked":404,"clear":1596,"accepted":1590,"falseReject":6,"falseClear":0,"rejectionStatus":{"possible":4,"budget":2},"maxClearanceRejected":0.005598828849798121}
+near-rail-fixed {"attempts":2000,"blocked":246,"clear":1754,"accepted":1754,"falseReject":0,"falseClear":0,"rejectionStatus":{},"maxClearanceRejected":0}
+PASS
+tests/body-precision.mjs
+--gate
+standard 567 9
+central {"hist":{"free-clear":2000},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,4,32],"cells":[6,12,36],"candidates":[0,2,2],"support":[2,8,32],"trace":[1,3,3]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[6,6,6],"candidates":[0,0,0],"support":[2,2,2],"trace":[1,3,3]},"maxGap":0,"stops":[]}
+stationary {"hist":{"free-clear":263,"blocked-boundary":135,"free-possible":1,"free-budget":1},"refined":66,"work":{"intervals":[1,7,31],"tests":[0,6,18],"cells":[6,12,34],"candidates":[0,2,2],"support":[2,8,30],"trace":[1,1,1]},"maxGap":0.0012002803502593196,"stops":[[36,0.0012002803502593196,"possible"],[228,0.0010410137270153719,"budget"]]}
+dense 2028 19
+steer {"hist":{"free-clear":1590,"blocked-boundary":404,"free-possible":4,"free-budget":2},"refined":306,"work":{"intervals":[1,7,31],"tests":[0,11,137],"cells":[31,60,175],"candidates":[0,12,13],"support":[12,41,155],"trace":[4,5,6]},"maxGap":0.005598828849797677,"stops":[[301,0.005598828849797677,"possible"],[439,0.003772287854551859,"budget"],[540,0.00048127231026207085,"possible"],[865,0.001951637393702299,"possible"],[1106,0.002967983854546219,"possible"],[1931,0.005052761673578043,"budget"]]}
+fixed {"hist":{"free-clear":1754,"blocked-boundary":246},"refined":0,"work":{"intervals":[1,1,1],"tests":[0,0,0],"cells":[31,32,33],"candidates":[0,0,0],"support":[11,12,12],"trace":[4,5,6]},"maxGap":0,"stops":[]}
+checksum 0
+PASS
+tests/body-hull.mjs
+Hull clear, boundary, seam starts, interior only 1902 324 14 97
+PASS
+tests/body-turns.mjs
+Seed 734021 {
+  clear: 1937,
+  blocked: 1063,
+  accepted: 1932,
+  stops: { possible: 3, budget: 2 },
+  peak: 0.00325713079422707
+}
+possible 29 2 16 30
+budget 31 2 20 32
+budget 11 163 274 83
+Incline, banks, interior slab hits and both decks passed
+PASS
+tests/body-prefilter.mjs
+{ comparisons: 72, skipped: 8668 }
+PASS
+tests/body-custom.mjs
+{"L":2,"W":1,"clear":972,"blocked":528,"accepted":969,"falseClear":0,"fixedReject":0,"turnReject":3,"maxGapRejected":0.0035860191832299826,"ambiguous":0}
+{"L":3,"W":1.8,"clear":1006,"blocked":494,"accepted":998,"falseClear":0,"fixedReject":0,"turnReject":8,"maxGapRejected":0.0059127881458955756,"ambiguous":0}
+{"L":2.5,"W":2.4,"clear":1002,"blocked":498,"accepted":987,"falseClear":0,"fixedReject":0,"turnReject":15,"maxGapRejected":0.029336716866772417,"ambiguous":0}
+{"L":2.9,"W":1.02,"clear":1014,"blocked":486,"accepted":1004,"falseClear":0,"fixedReject":0,"turnReject":10,"maxGapRejected":0.03211267867305212,"ambiguous":0}
+PASS
+tests/grounded-driving.mjs
+straight {
+  clear: 14,
+  boundary: 3,
+  possible: 6,
+  budget: 6,
+  explicitAfterStop: 2
+}
+crossing, lifecycle x100, mirror, simulated metadata disagreement PASS
+PASS
+tests/grounded-routes.mjs
+straight 1 {"seed":3101,"length":864.0902596914167,"cells":567,"faces":9072,"attempts":1348,"outcomes":{"clear":1348},"stops":0,"resumes":0,"seams":1,"decks":[],"stacked":0,"station":864.3246140098446,"distance":859.2310053774827,"minRequest":0.500000031934312,"maxRequest":0.8833333333333335,"minMove":0.5000000319343169,"maxMove":0.8833333333333605,"minRate":-1.3519996062449666,"maxRate":0.840047078009889,"normal":448,"burst":360,"reverse":0,"maxLateral":0.16048237565714418,"traceCount":2486,"tests":0,"endpointTests":0,"turnVisits":0,"aabbSkips":0,"visits":16255,"intervals":1348,"ticks":1348,"digest":"1357119f79e7480caf8de521eed448ccf95cc5fed4b4d93f0523b61bfcb43a81"}
+straight -1 {"seed":3101,"length":864.0902596914167,"cells":567,"faces":9072,"attempts":5767,"outcomes":{"clear":5767},"stops":0,"resumes":0,"seams":1,"decks":[],"stacked":0,"station":-864.0983833015567,"distance":865.0499999999431,"minRequest":0.14999999999999997,"maxRequest":0.15000000000000002,"minMove":0.14999999999997166,"maxMove":0.1500000000000284,"minRate":-0.18174956032336323,"maxRate":1.1215433304192612,"normal":0,"burst":0,"reverse":5767,"maxLateral":0.16960746731404197,"traceCount":6917,"tests":0,"endpointTests":0,"turnVisits":0,"aabbSkips":0,"visits":65852,"intervals":5767,"ticks":5767,"digest":"d431be035b7f5ab6c3e95fcfc56eb6dddb58cb8ac8d14328ed5a58e4993a880b"}
+ordinary 1 {"seed":3101,"length":1021.6621979713523,"cells":541,"faces":8656,"attempts":1594,"outcomes":{"clear":1594},"stops":0,"resumes":0,"seams":1,"decks":["upper","lower"],"stacked":40,"station":1021.9234920163354,"distance":1023.3880489848933,"minRequest":0.500000031934312,"maxRequest":0.8833333333333335,"minMove":0.5000000319343081,"maxMove":0.8833333333333474,"minRate":-1.7012634080502242,"maxRate":1.0147969885810548,"normal":537,"burst":450,"reverse":0,"maxLateral":0.16328436789518475,"traceCount":2682,"tests":25467,"endpointTests":15840,"turnVisits":9627,"aabbSkips":0,"visits":16307,"intervals":1594,"ticks":1594,"digest":"05c72e434fb320dfe63978936a25b8e34f51b12c7c6d2b9f36801179008020ec"}
+ordinary -1 {"seed":3101,"length":1021.6621979713523,"cells":541,"faces":8656,"attempts":6813,"outcomes":{"clear":6813},"stops":0,"resumes":0,"seams":1,"decks":["lower","upper"],"stacked":184,"station":-1021.6723808446905,"distance":1021.9499999998941,"minRequest":0.14999999999999997,"maxRequest":0.15000000000000002,"minMove":0.14999999999998498,"maxMove":0.1500000000000149,"minRate":-0.2980313712448956,"maxRate":1.0260036376963224,"normal":0,"burst":0,"reverse":6813,"maxLateral":0.16783807215676982,"traceCount":7916,"tests":95774,"endpointTests":62694,"turnVisits":33080,"aabbSkips":0,"visits":66701,"intervals":6813,"ticks":6813,"digest":"7364b986d41c3c53404d1bc594f2affc34877a0c73f2db7988d03244af0ac037"}
+ordinary mixed {"seed":3101,"length":1021.6621979713523,"cells":541,"faces":8656,"attempts":6552,"outcomes":{"clear":6552},"stops":0,"resumes":0,"seams":3,"decks":[],"stacked":208,"station":3225.7934496130447,"distance":3553.8874725565943,"minRequest":0.14999999999999997,"maxRequest":0.8833333333333335,"minMove":0.1499999999999908,"maxMove":0.8833333333333484,"minRate":-2.9135971983058684,"maxRate":3,"normal":1673,"burst":1386,"reverse":1092,"maxLateral":0.25889205613546584,"traceCount":10338,"tests":103393,"endpointTests":64588,"turnVisits":38805,"aabbSkips":0,"visits":64081,"intervals":6552,"ticks":1092,"digest":"91d90f9a1882410c1f5a32c350785b90904cfbee57cc510c0d72c2e4e7d58c9e"}
+matched reordered replay 1, 2, 8, mixed
+ordinary rail {"seed":3101,"length":1021.6621979713523,"cells":541,"faces":8656,"attempts":6552,"outcomes":{"clear":6503,"boundary":49},"stops":28,"resumes":28,"seams":3,"decks":[],"stacked":209,"station":3168.922726191353,"distance":3550.6358218720634,"minRequest":0.14999999999999997,"maxRequest":1.191754076048317,"minMove":0,"maxMove":1.191754076048321,"minRate":-2.998786857585933,"maxRate":3,"normal":1597,"burst":1344,"reverse":1092,"maxLateral":0.8545687300465288,"traceCount":10418,"tests":100358,"endpointTests":62742,"turnVisits":37624,"aabbSkips":8,"visits":63992,"intervals":6513,"ticks":1092,"digest":"82e13e6cd4be8ef9265e6998d986026f17ca2f5186f4fc027c54c260c99933c2"}
+matched reordered replay 1, 2, 8, mixed
+dense 1 {"seed":3101,"length":1021.7277768130633,"cells":1349,"faces":48564,"attempts":1594,"outcomes":{"clear":1594},"stops":0,"resumes":0,"seams":1,"decks":["upper","lower"],"stacked":40,"station":1021.9086378855413,"distance":1023.3880489848931,"minRequest":0.500000031934312,"maxRequest":0.8833333333333335,"minMove":0.5000000319343153,"maxMove":0.8833333333333453,"minRate":-1.7080177018552511,"maxRate":1.0204103019480406,"normal":537,"burst":450,"reverse":0,"maxLateral":0.16319386613892517,"traceCount":4307,"tests":32381,"endpointTests":18490,"turnVisits":13891,"aabbSkips":0,"visits":33668,"intervals":1594,"ticks":1594,"digest":"74426c323f36a41094418fc37d81181a67bf6cd6ca8fe8ebfd26eb6c1a23cb04"}
+dense -1 {"seed":3101,"length":1021.7277768130633,"cells":1349,"faces":48564,"attempts":6814,"outcomes":{"clear":6814},"stops":0,"resumes":0,"seams":1,"decks":["lower","upper"],"stacked":184,"station":-1021.8164896172169,"distance":1022.0999999998949,"minRequest":0.14999999999999994,"maxRequest":0.15000000000000002,"minMove":0.14999999999998506,"maxMove":0.15000000000001484,"minRate":-0.2979116896815426,"maxRate":1.027526272582995,"normal":0,"burst":0,"reverse":6814,"maxLateral":0.167667550798146,"traceCount":9573,"tests":120544,"endpointTests":77524,"turnVisits":43020,"aabbSkips":0,"visits":135765,"intervals":6814,"ticks":6814,"digest":"e0745ec052f1d6955b0789f792d98d42a9fefb4d8e495eb1e20f745fe7724228"}
+dense mixed {"seed":3101,"length":1021.7277768130633,"cells":1349,"faces":48564,"attempts":6552,"outcomes":{"clear":6552},"stops":0,"resumes":0,"seams":3,"decks":[],"stacked":208,"station":3225.7780778168244,"distance":3553.8874725565897,"minRequest":0.14999999999999997,"maxRequest":0.8833333333333335,"minMove":0.14999999999999053,"maxMove":0.8833333333333471,"minRate":-2.9168288207976656,"maxRate":3,"normal":1673,"burst":1386,"reverse":1092,"maxLateral":0.2590629403725858,"traceCount":16003,"tests":136002,"endpointTests":79384,"turnVisits":56618,"aabbSkips":0,"visits":130482,"intervals":6552,"ticks":1092,"digest":"57fca0ca47a2a93c85e6eb8b61010510647c11ffe90a660e12665d8b6263131e"}
+matched reordered replay 1, 2, 8, mixed
+dense rail {"seed":3101,"length":1021.7277768130633,"cells":1349,"faces":48564,"attempts":6552,"outcomes":{"clear":6503,"boundary":49},"stops":28,"resumes":28,"seams":3,"decks":[],"stacked":208,"station":3168.891156132364,"distance":3550.6358218720607,"minRequest":0.14999999999999997,"maxRequest":1.1917540760483172,"minMove":0,"maxMove":1.1917540760483232,"minRate":-2.978454002696962,"maxRate":3,"normal":1597,"burst":1344,"reverse":1092,"maxLateral":0.8546194954858626,"traceCount":16226,"tests":131876,"endpointTests":77208,"turnVisits":54671,"aabbSkips":3,"visits":130102,"intervals":6517,"ticks":1092,"digest":"1415fb2c6d93ea6ef632827e11eb22117370549a3e396c72ca87ef789dd5b68d"}
+matched reordered replay 1, 2, 8, mixed
+PASS
