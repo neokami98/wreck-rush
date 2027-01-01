@@ -61,15 +61,19 @@ export function audit(w,p,r,flat=false){
           const y=b.owner.deck==='upper'?11:0;
           assert.equal(v.y,y);
           assert(Math.abs(v.bottom-y-.14)<1e-12 && (y || v.bottom+1.3<10.5));
-          const side=b.owner.deck==='upper'?v.z-v.x:v.z+v.x;
-          assert(Math.abs(side)/Math.SQRT2+Math.hypot(2.06,1.04)<(y?8:7) || r.status==='contact' || Math.abs(v.lateral)>.55);
+          const sign=y?-1:1, d=angle(b.yaw-a.yaw);
+          for(const l of [-2.06,2.06]) for(const w of [-1.04,1.04]){
+            const x=v.x+l*Math.sin(v.yaw)-w*Math.cos(v.yaw);
+            const z=v.z+l*Math.cos(v.yaw)+w*Math.sin(v.yaw);
+            assert(Math.abs(z+sign*x)/Math.SQRT2+Math.hypot(l,w)*d*d/8<(y?8:7));
+          }
         }
     }
     const display=interpolate(r.path,j/(r.path.length-1));
     assert(Math.abs(display.bottom-b.bottom)<1e-10);
   }
   assert.equal(new Set(r.events).size,r.events.length);
-  assert(!r.events.includes('wallHit')||(!p.side && q.side));
+  assert(!r.events.includes('wallHit')||(!p.side && q.side && p.latched!==q.side));
   assert(!r.events.includes('driftBoost')||r.events[0]==='driftBoost');
   if(r.status==='clear') {
     assert(Math.abs(p.x+r.request.vx*h-q.x)<1e-12);

@@ -35,7 +35,10 @@ function plan(road,p,q,state,body) {
     +body.halfWidth*Math.abs(Math.cos(yaw)*ox-Math.sin(yaw)*oz);
   const outward=dx*ox+dz*oz;
   const gap=space-reach(q.heading)-outward;
-  if (gap>=B.railMargin || (gap>=space-reach(p.yaw) && gap>0)) return free;
+  if (gap>=B.railMargin || (gap>=space-reach(p.yaw) && gap>0)) {
+    if (gap<2*B.railMargin && p.latched===side) free.latched=side;
+    return free;
+  }
 
   // One response to the constrained tick. Retain the projected translation
   // and use legacy tyre scrub, rebound and alignment for the next state.
@@ -139,9 +142,11 @@ export function createDrive(data) {
       }
       const events=[];
       if (q.driftBoost) events.push('driftBoost');
-      if (!p.side && motion.impact>=P.wallHitSpeed) events.push('wallHit');
+      // A one-frame grazing separation does not rearm the impact cue.
+      if (!p.side && p.latched!==motion.side && motion.impact>=P.wallHitSpeed) events.push('wallHit');
       const next=freeze({...last,station,context:tangent(road,last.u),state:freeze(state),
-        tick:p.tick+1,side:motion.side,vx:(last.x-p.x)/h,vz:(last.z-p.z)/h});
+        tick:p.tick+1,side:motion.side,latched:motion.side||motion.latched||0,
+        vx:(last.x-p.x)/h,vz:(last.z-p.z)/h});
       const result={status:motion.side?(next.vx||next.vz||delta?'contact':'held'):'clear',
         next,request,motion,path,events,work};
       a.current=next;
